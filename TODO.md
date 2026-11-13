@@ -22,7 +22,7 @@
 - [ ] Favorites: two-way sync with each source's likes. Today, likes are imported and local toggles are mirrored, but removals made on the remote side are not detected.
 - [ ] Cross-source matching: resolve the same track across sources (ISRC, title/artist/duration).
 - [x] Local playlists: the library is a list of playlists (Favorites, On this device, user playlists); add tracks, albums or the queue from any track menu or the player.
-- [x] Playlists: drag-and-drop reordering of tracks and playlists, custom name, author and cover.
+- [x] Playlists: drag-and-drop reordering of tracks and playlists, custom name and cover.
 - [x] Track details: edit title, artists and artwork as a local overlay that can be restored.
 - [ ] Track details: write edits into the tags of local files.
 - [ ] Track details: apply edits to the Android media notification and sync them through the hub.

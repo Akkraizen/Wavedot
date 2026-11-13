@@ -3,7 +3,6 @@ CREATE TABLE playlist (
     title TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    author TEXT,
     cover_url TEXT,
     position INTEGER NOT NULL DEFAULT 0
 );
@@ -26,7 +25,7 @@ CREATE INDEX playlist_track_order ON playlist_track(playlist_id, position);
 CREATE INDEX playlist_track_media ON playlist_track(media_id);
 
 selectSummaries:
-SELECT p.id, p.title, p.author, p.cover_url, p.created_at, p.updated_at,
+SELECT p.id, p.title, p.cover_url, p.created_at, p.updated_at,
     COUNT(t.media_id) AS track_count,
     CAST(COALESCE(SUM(t.duration_ms), 0) AS INTEGER) AS duration_ms
 FROM playlist p
@@ -42,7 +41,7 @@ WHERE COALESCE(e.artwork_url, t.artwork_url) IS NOT NULL
 ORDER BY t.playlist_id, t.position;
 
 selectSummary:
-SELECT p.id, p.title, p.author, p.cover_url, p.created_at, p.updated_at,
+SELECT p.id, p.title, p.cover_url, p.created_at, p.updated_at,
     COUNT(t.media_id) AS track_count,
     CAST(COALESCE(SUM(t.duration_ms), 0) AS INTEGER) AS duration_ms
 FROM playlist p
@@ -72,7 +71,7 @@ INSERT INTO playlist(id, title, created_at, updated_at, position)
 VALUES (?, ?, ?, ?, (SELECT COALESCE(MIN(position), 0) - 1 FROM playlist));
 
 update:
-UPDATE playlist SET title = ?, author = ?, cover_url = ?, updated_at = ? WHERE id = ?;
+UPDATE playlist SET title = ?, cover_url = ?, updated_at = ? WHERE id = ?;
 
 selectOrder:
 SELECT id FROM playlist ORDER BY position, created_at DESC;

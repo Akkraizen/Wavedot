@@ -30,7 +30,7 @@ class SqlPlaylistRepository(
         val coversByPlaylist = covers.groupBy({ it.playlist_id }, { it.artwork_url!! })
         rows.map { row ->
             summaryOf(
-                row.id, row.title, row.author, row.cover_url, row.track_count, row.duration_ms, row.created_at, row.updated_at,
+                row.id, row.title, row.cover_url, row.track_count, row.duration_ms, row.created_at, row.updated_at,
                 coversByPlaylist[row.id].orEmpty(),
             )
         }
@@ -49,7 +49,7 @@ class SqlPlaylistRepository(
         }
         PlaylistDetails(
             summary = summaryOf(
-                row.id, row.title, row.author, row.cover_url, row.track_count, row.duration_ms, row.created_at, row.updated_at,
+                row.id, row.title, row.cover_url, row.track_count, row.duration_ms, row.created_at, row.updated_at,
                 mapped.mapNotNull { it.track.artwork?.url },
             ),
             entries = mapped,
@@ -71,7 +71,7 @@ class SqlPlaylistRepository(
     override suspend fun summary(id: String): PlaylistSummary? = withContext(dispatcher) {
         queries.selectSummary(id).executeAsOneOrNull()?.let { row ->
             val covers = queries.selectCovers().executeAsList().filter { it.playlist_id == id }.map { it.artwork_url!! }
-            summaryOf(row.id, row.title, row.author, row.cover_url, row.track_count, row.duration_ms, row.created_at, row.updated_at, covers)
+            summaryOf(row.id, row.title, row.cover_url, row.track_count, row.duration_ms, row.created_at, row.updated_at, covers)
         }
     }
 
@@ -83,8 +83,8 @@ class SqlPlaylistRepository(
         queries.rename(title, at, id)
     }
 
-    override suspend fun update(id: String, title: String, author: String?, coverUrl: String?, at: Long): Unit = withContext(dispatcher) {
-        queries.update(title, author, coverUrl, at, id)
+    override suspend fun update(id: String, title: String, coverUrl: String?, at: Long): Unit = withContext(dispatcher) {
+        queries.update(title, coverUrl, at, id)
     }
 
     override suspend fun move(id: String, toIndex: Int): Unit = withContext(dispatcher) {
@@ -157,7 +157,6 @@ class SqlPlaylistRepository(
     private fun summaryOf(
         id: String,
         title: String,
-        author: String?,
         coverUrl: String?,
         trackCount: Long,
         durationMs: Long,
@@ -167,7 +166,6 @@ class SqlPlaylistRepository(
     ) = PlaylistSummary(
         id = id,
         title = title,
-        author = author,
         coverUrl = coverUrl,
         trackCount = trackCount.toInt(),
         duration = durationMs.milliseconds,

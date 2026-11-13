@@ -18,7 +18,6 @@ class InMemoryPlaylistRepository : PlaylistRepository {
         val createdAt: Long,
         val updatedAt: Long,
         val entries: List<PlaylistEntry>,
-        val author: String? = null,
         val coverUrl: String? = null,
     )
 
@@ -51,8 +50,8 @@ class InMemoryPlaylistRepository : PlaylistRepository {
         update(id) { it.copy(title = title, updatedAt = at) }
     }
 
-    override suspend fun update(id: String, title: String, author: String?, coverUrl: String?, at: Long) {
-        update(id) { it.copy(title = title, author = author, coverUrl = coverUrl, updatedAt = at) }
+    override suspend fun update(id: String, title: String, coverUrl: String?, at: Long) {
+        update(id) { it.copy(title = title, coverUrl = coverUrl, updatedAt = at) }
     }
 
     override suspend fun move(id: String, toIndex: Int) {
@@ -106,7 +105,6 @@ class InMemoryPlaylistRepository : PlaylistRepository {
     private fun Stored.summary(id: String) = PlaylistSummary(
         id = id,
         title = title,
-        author = author,
         coverUrl = coverUrl,
         trackCount = entries.size,
         duration = entries.fold(Duration.ZERO) { total, entry -> total + (entry.track.duration ?: Duration.ZERO) },

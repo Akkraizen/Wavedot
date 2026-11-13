@@ -150,7 +150,7 @@ private fun ShelfCard(
 ) {
     PlaylistCard(
         title = shelf.title,
-        subtitle = listOfNotNull(shelf.author, trackCount(shelf.trackCount)).joinToString(" · "),
+        subtitle = trackCount(shelf.trackCount),
         covers = shelf.covers,
         icon = shelf.collection.icon,
         onClick = { onIntent(LibraryIntent.Open(shelf.collection)) },
@@ -254,9 +254,9 @@ private fun CollectionScreen(
     if (editing) {
         PlaylistEditDialog(
             details = details,
-            onConfirm = { title, author, cover ->
+            onConfirm = { title, cover ->
                 editing = false
-                onIntent(LibraryIntent.EditPlaylist(title, author, cover))
+                onIntent(LibraryIntent.EditPlaylist(title, cover))
             },
             onDismiss = { editing = false },
         )
@@ -330,9 +330,6 @@ private fun CollectionHeader(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                details.author?.let {
-                    Text(it, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
                 Text(
                     text = listOfNotNull(
                         trackCount(details.tracks.size),

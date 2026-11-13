@@ -29,7 +29,7 @@ class PlaylistEditor(
         playlists.rename(id, normalized, time.nowMillis())
     }
 
-    suspend fun update(id: String, title: String, author: String, cover: ArtworkChange) {
+    suspend fun update(id: String, title: String, cover: ArtworkChange) {
         val current = playlists.summary(id) ?: throw notFound(id)
         val coverUrl = when (cover) {
             ArtworkChange.Keep -> current.coverUrl
@@ -39,7 +39,6 @@ class PlaylistEditor(
         playlists.update(
             id = id,
             title = normalize(title, MAX_TITLE_LENGTH) ?: current.title,
-            author = normalize(author, MAX_AUTHOR_LENGTH),
             coverUrl = coverUrl,
             at = time.nowMillis(),
         )
@@ -101,6 +100,5 @@ class PlaylistEditor(
     companion object {
         const val DEFAULT_TITLE: String = "New playlist"
         const val MAX_TITLE_LENGTH: Int = 100
-        const val MAX_AUTHOR_LENGTH: Int = 100
     }
 }

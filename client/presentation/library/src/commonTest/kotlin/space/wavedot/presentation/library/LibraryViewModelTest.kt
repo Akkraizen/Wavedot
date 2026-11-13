@@ -95,13 +95,11 @@ class LibraryViewModelTest {
         val (viewModel, fixture) = create()
         val id = fixture.editor.create("Mix")
         viewModel.onIntent(LibraryIntent.Open(LibraryCollection.Playlist(id)))
-        viewModel.onIntent(LibraryIntent.EditPlaylist("Night drive", "Igor", ArtworkChange.Replace("/cover.png")))
+        viewModel.onIntent(LibraryIntent.EditPlaylist("Night drive", ArtworkChange.Replace("/cover.png")))
         advanceUntilIdle()
         val opened = viewModel.state.value.opened!!
         assertEquals("Night drive", opened.title)
-        assertEquals("Igor", opened.author)
         assertEquals(listOf(opened.customCover!!), opened.covers)
-        assertEquals("Igor", viewModel.state.value.shelves.last().author)
 
         viewModel.onIntent(LibraryIntent.DeletePlaylist)
         advanceUntilIdle()

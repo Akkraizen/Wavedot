@@ -1,5 +1,3 @@
-ALTER TABLE playlist ADD COLUMN author TEXT;
-
 ALTER TABLE playlist ADD COLUMN cover_url TEXT;
 
 ALTER TABLE playlist ADD COLUMN position INTEGER NOT NULL DEFAULT 0;

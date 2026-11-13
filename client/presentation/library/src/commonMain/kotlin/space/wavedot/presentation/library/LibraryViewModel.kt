@@ -40,7 +40,6 @@ data class LibraryShelf(
     val title: String,
     val trackCount: Int,
     val covers: List<String>,
-    val author: String? = null,
 )
 
 data class CollectionDetails(
@@ -48,7 +47,6 @@ data class CollectionDetails(
     val title: String,
     val tracks: List<Track>,
     val covers: List<String>,
-    val author: String? = null,
     val customCover: String? = null,
     val trackCovers: List<String> = covers,
 ) {
@@ -76,7 +74,7 @@ sealed interface LibraryIntent {
     data class ToggleFavorite(val track: Track) : LibraryIntent
     data class RemoveFromCollection(val track: Track) : LibraryIntent
     data class CreatePlaylist(val title: String) : LibraryIntent
-    data class EditPlaylist(val title: String, val author: String, val cover: ArtworkChange) : LibraryIntent
+    data class EditPlaylist(val title: String, val cover: ArtworkChange) : LibraryIntent
     data class MovePlaylist(val id: String, val toIndex: Int) : LibraryIntent
     data class MoveTrack(val track: Track, val toIndex: Int) : LibraryIntent
     data object DeletePlaylist : LibraryIntent
@@ -110,7 +108,7 @@ class LibraryViewModel(
             LibraryShelf(LibraryCollection.Favorites, FAVORITES_TITLE, favoriteList.size, covers(favoriteList, editMap)),
             LibraryShelf(LibraryCollection.Local, LOCAL_TITLE, local.size, covers(local, editMap)),
         ) + userPlaylists.map {
-            LibraryShelf(LibraryCollection.Playlist(it.id), it.title, it.trackCount, it.covers, it.author)
+            LibraryShelf(LibraryCollection.Playlist(it.id), it.title, it.trackCount, it.covers)
         }
     }
 
@@ -131,7 +129,6 @@ class LibraryViewModel(
                         title = it.summary.title,
                         tracks = it.tracks,
                         covers = it.summary.coverUrl?.let(::listOf) ?: trackCovers,
-                        author = it.summary.author,
                         customCover = it.summary.coverUrl,
                         trackCovers = trackCovers,
                     )
@@ -166,7 +163,7 @@ class LibraryViewModel(
                 selected.value = LibraryCollection.Playlist(editor.create(intent.title))
             }
             is LibraryIntent.EditPlaylist -> selectedPlaylist()?.let { id ->
-                launchReporting { editor.update(id, intent.title, intent.author, intent.cover) }
+                launchReporting { editor.update(id, intent.title, intent.cover) }
             }
             is LibraryIntent.MovePlaylist -> launchReporting { editor.move(intent.id, intent.toIndex) }
             is LibraryIntent.MoveTrack -> selectedPlaylist()?.let { id ->

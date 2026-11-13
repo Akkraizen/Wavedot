@@ -23,11 +23,10 @@ import space.wavedot.ui.designsystem.WavedotIcons
 @Composable
 fun PlaylistEditDialog(
     details: CollectionDetails,
-    onConfirm: (title: String, author: String, cover: ArtworkChange) -> Unit,
+    onConfirm: (title: String, cover: ArtworkChange) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var title by remember { mutableStateOf(details.title) }
-    var author by remember { mutableStateOf(details.author.orEmpty()) }
     var cover by remember { mutableStateOf<ArtworkChange>(ArtworkChange.Keep) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -53,17 +52,10 @@ fun PlaylistEditDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = author,
-                    onValueChange = { author = it },
-                    label = { Text("Author") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(title, author, cover) }, enabled = title.isNotBlank()) { Text("Save") }
+            TextButton(onClick = { onConfirm(title, cover) }, enabled = title.isNotBlank()) { Text("Save") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }

@@ -100,18 +100,17 @@ class SqlPlaylistRepositoryTest {
     }
 
     @Test
-    fun storesAuthorAndCustomCover() = runTest {
+    fun storesCustomCover() = runTest {
         repository.create("p", "Mix", 1)
         repository.add("p", tracks.take(2), 2)
-        repository.update("p", "Night drive", "Igor", "/covers/p.png", 3)
+        repository.update("p", "Night drive", "/covers/p.png", 3)
 
         val summary = repository.summary("p")!!
         assertEquals("Night drive", summary.title)
-        assertEquals("Igor", summary.author)
         assertEquals(listOf("/covers/p.png"), summary.covers)
         assertEquals(summary, repository.observeAll().first().single())
 
-        repository.update("p", "Night drive", null, null, 4)
+        repository.update("p", "Night drive", null, 4)
         assertEquals(listOf("cover-0", "cover-1"), repository.summary("p")!!.covers)
     }
 

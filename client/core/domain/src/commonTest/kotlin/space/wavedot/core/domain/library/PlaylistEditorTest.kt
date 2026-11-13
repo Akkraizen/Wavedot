@@ -84,36 +84,32 @@ class PlaylistEditorTest {
     }
 
     @Test
-    fun updateChangesTitleAuthorAndCover() = runTest {
+    fun updateChangesTitleAndCover() = runTest {
         val id = editor.create("Mix", TestTracks.tracks(2))
-        editor.update(id, "  Night  drive ", " Igor ", ArtworkChange.Replace("/pictures/cover.png"))
+        editor.update(id, "  Night  drive ", ArtworkChange.Replace("/pictures/cover.png"))
 
         val summary = repository.summary(id)!!
         assertEquals("Night drive", summary.title)
-        assertEquals("Igor", summary.author)
         assertEquals(listOf(summary.coverUrl!!), summary.covers)
         assertEquals(setOf(summary.coverUrl), artwork.stored)
     }
 
     @Test
-    fun updateKeepsTitleWhenBlankAndClearsAuthor() = runTest {
+    fun updateKeepsTitleWhenBlank() = runTest {
         val id = editor.create("Mix")
-        editor.update(id, "Mix", "Igor", ArtworkChange.Keep)
-        editor.update(id, "   ", "  ", ArtworkChange.Keep)
+        editor.update(id, "   ", ArtworkChange.Keep)
 
-        val summary = repository.summary(id)!!
-        assertEquals("Mix", summary.title)
-        assertNull(summary.author)
+        assertEquals("Mix", repository.summary(id)!!.title)
     }
 
     @Test
     fun replacingOrResettingCoverDiscardsThePreviousFile() = runTest {
         val id = editor.create("Mix")
-        editor.update(id, "Mix", "", ArtworkChange.Replace("a.png"))
-        editor.update(id, "Mix", "", ArtworkChange.Replace("b.png"))
+        editor.update(id, "Mix", ArtworkChange.Replace("a.png"))
+        editor.update(id, "Mix", ArtworkChange.Replace("b.png"))
         assertEquals(listOf(repository.summary(id)!!.coverUrl), artwork.stored.toList())
 
-        editor.update(id, "Mix", "", ArtworkChange.Reset)
+        editor.update(id, "Mix", ArtworkChange.Reset)
         assertNull(repository.summary(id)!!.coverUrl)
         assertTrue(artwork.stored.isEmpty())
     }
@@ -121,7 +117,7 @@ class PlaylistEditorTest {
     @Test
     fun deletingPlaylistDiscardsItsCover() = runTest {
         val id = editor.create("Mix")
-        editor.update(id, "Mix", "", ArtworkChange.Replace("a.png"))
+        editor.update(id, "Mix", ArtworkChange.Replace("a.png"))
         editor.delete(id)
         assertTrue(artwork.stored.isEmpty())
     }

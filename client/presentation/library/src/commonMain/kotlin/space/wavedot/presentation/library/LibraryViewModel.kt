@@ -2,6 +2,7 @@ package space.wavedot.presentation.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,11 +14,16 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import space.wavedot.core.common.toWavedotError
+import space.wavedot.core.domain.library.ArtworkChange
 import space.wavedot.core.domain.library.FavoritesRepository
 import space.wavedot.core.domain.library.LocalLibrary
 import space.wavedot.core.domain.library.PlaylistEditor
 import space.wavedot.core.domain.library.PlaylistRepository
 import space.wavedot.core.domain.library.ToggleFavorite
+import space.wavedot.core.domain.library.TrackEdit
+import space.wavedot.core.domain.library.TrackEditRepository
+import space.wavedot.core.domain.library.withEdits
 import space.wavedot.core.domain.player.PlayerController
 import space.wavedot.core.model.MediaId
 import space.wavedot.core.model.Track
@@ -34,6 +40,7 @@ data class LibraryShelf(
     val title: String,
     val trackCount: Int,
     val covers: List<String>,
+    val author: String? = null,
 )
 
 data class CollectionDetails(
@@ -41,6 +48,9 @@ data class CollectionDetails(
     val title: String,
     val tracks: List<Track>,
     val covers: List<String>,
+    val author: String? = null,
+    val customCover: String? = null,
+    val trackCovers: List<String> = covers,
 ) {
     val duration: Duration get() = tracks.fold(Duration.ZERO) { total, track -> total + (track.duration ?: Duration.ZERO) }
     val editable: Boolean get() = collection is LibraryCollection.Playlist
@@ -52,6 +62,7 @@ data class LibraryUiState(
     val favoriteIds: Set<MediaId> = emptySet(),
     val playingId: MediaId? = null,
     val scanning: Boolean = false,
+    val message: String? = null,
 ) {
     val playlistCount: Int get() = shelves.count { it.collection is LibraryCollection.Playlist }
 }
@@ -65,8 +76,11 @@ sealed interface LibraryIntent {
     data class ToggleFavorite(val track: Track) : LibraryIntent
     data class RemoveFromCollection(val track: Track) : LibraryIntent
     data class CreatePlaylist(val title: String) : LibraryIntent
-    data class RenamePlaylist(val title: String) : LibraryIntent
+    data class EditPlaylist(val title: String, val author: String, val cover: ArtworkChange) : LibraryIntent
+    data class MovePlaylist(val id: String, val toIndex: Int) : LibraryIntent
+    data class MoveTrack(val track: Track, val toIndex: Int) : LibraryIntent
     data object DeletePlaylist : LibraryIntent
+    data object DismissMessage : LibraryIntent
     data object Rescan : LibraryIntent
 }
 
@@ -78,29 +92,50 @@ class LibraryViewModel(
     private val editor: PlaylistEditor,
     private val player: PlayerController,
     private val toggleFavorite: ToggleFavorite,
+    trackEdits: TrackEditRepository,
 ) : ViewModel() {
     private val selected = MutableStateFlow<LibraryCollection?>(null)
     private val scanning = MutableStateFlow(false)
+    private val message = MutableStateFlow<String?>(null)
+    private val edits = trackEdits.observeAll()
     private val favoriteTracks = favorites.observeAll().map { list -> list.map { it.track } }
 
     private val shelves: Flow<List<LibraryShelf>> = combine(
         favoriteTracks,
         localLibrary.tracks,
         playlists.observeAll(),
-    ) { favoriteList, local, userPlaylists ->
+        edits,
+    ) { favoriteList, local, userPlaylists, editMap ->
         listOf(
-            LibraryShelf(LibraryCollection.Favorites, FAVORITES_TITLE, favoriteList.size, covers(favoriteList)),
-            LibraryShelf(LibraryCollection.Local, LOCAL_TITLE, local.size, covers(local)),
-        ) + userPlaylists.map { LibraryShelf(LibraryCollection.Playlist(it.id), it.title, it.trackCount, it.covers) }
+            LibraryShelf(LibraryCollection.Favorites, FAVORITES_TITLE, favoriteList.size, covers(favoriteList, editMap)),
+            LibraryShelf(LibraryCollection.Local, LOCAL_TITLE, local.size, covers(local, editMap)),
+        ) + userPlaylists.map {
+            LibraryShelf(LibraryCollection.Playlist(it.id), it.title, it.trackCount, it.covers, it.author)
+        }
     }
 
     private val opened: Flow<CollectionDetails?> = selected.flatMapLatest { collection ->
         when (collection) {
             null -> flowOf(null)
-            LibraryCollection.Favorites -> favoriteTracks.map { CollectionDetails(collection, FAVORITES_TITLE, it, covers(it)) }
-            LibraryCollection.Local -> localLibrary.tracks.map { CollectionDetails(collection, LOCAL_TITLE, it, covers(it)) }
-            is LibraryCollection.Playlist -> playlists.observe(collection.id).map { details ->
-                details?.let { CollectionDetails(collection, it.summary.title, it.tracks, it.summary.covers) }
+            LibraryCollection.Favorites -> combine(favoriteTracks, edits) { tracks, editMap ->
+                CollectionDetails(collection, FAVORITES_TITLE, tracks, covers(tracks, editMap))
+            }
+            LibraryCollection.Local -> combine(localLibrary.tracks, edits) { tracks, editMap ->
+                CollectionDetails(collection, LOCAL_TITLE, tracks, covers(tracks, editMap))
+            }
+            is LibraryCollection.Playlist -> combine(playlists.observe(collection.id), edits) { details, editMap ->
+                details?.let {
+                    val trackCovers = covers(it.tracks, editMap)
+                    CollectionDetails(
+                        collection = collection,
+                        title = it.summary.title,
+                        tracks = it.tracks,
+                        covers = it.summary.coverUrl?.let(::listOf) ?: trackCovers,
+                        author = it.summary.author,
+                        customCover = it.summary.coverUrl,
+                        trackCovers = trackCovers,
+                    )
+                }
             }
         }
     }
@@ -110,9 +145,9 @@ class LibraryViewModel(
         opened,
         favorites.observeIds(),
         player.state,
-        scanning,
-    ) { shelfList, details, ids, playerState, isScanning ->
-        LibraryUiState(shelfList, details, ids, playerState.current?.id, isScanning)
+        combine(scanning, message, ::Pair),
+    ) { shelfList, details, ids, playerState, (isScanning, text) ->
+        LibraryUiState(shelfList, details, ids, playerState.current?.id, isScanning, text)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     fun onIntent(intent: LibraryIntent) {
@@ -130,11 +165,18 @@ class LibraryViewModel(
             is LibraryIntent.CreatePlaylist -> viewModelScope.launch {
                 selected.value = LibraryCollection.Playlist(editor.create(intent.title))
             }
-            is LibraryIntent.RenamePlaylist -> selectedPlaylist()?.let { id -> viewModelScope.launch { editor.rename(id, intent.title) } }
+            is LibraryIntent.EditPlaylist -> selectedPlaylist()?.let { id ->
+                launchReporting { editor.update(id, intent.title, intent.author, intent.cover) }
+            }
+            is LibraryIntent.MovePlaylist -> launchReporting { editor.move(intent.id, intent.toIndex) }
+            is LibraryIntent.MoveTrack -> selectedPlaylist()?.let { id ->
+                launchReporting { editor.moveTrack(id, intent.track.id, intent.toIndex) }
+            }
             LibraryIntent.DeletePlaylist -> selectedPlaylist()?.let { id ->
                 selected.value = null
                 viewModelScope.launch { editor.delete(id) }
             }
+            LibraryIntent.DismissMessage -> message.value = null
             LibraryIntent.Rescan -> viewModelScope.launch {
                 scanning.value = true
                 try {
@@ -154,12 +196,24 @@ class LibraryViewModel(
         }
     }
 
+    private fun launchReporting(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                message.value = t.toWavedotError().message
+            }
+        }
+    }
+
     private fun openedTracks(): List<Track> = state.value.opened?.tracks.orEmpty()
 
     private fun selectedPlaylist(): String? = (selected.value as? LibraryCollection.Playlist)?.id
 
-    private fun covers(tracks: List<Track>): List<String> =
-        tracks.asSequence().mapNotNull { it.artwork?.url }.distinct().take(MAX_COVERS).toList()
+    private fun covers(tracks: List<Track>, edits: Map<MediaId, TrackEdit>): List<String> =
+        tracks.asSequence().mapNotNull { it.withEdits(edits).artwork?.url }.distinct().take(MAX_COVERS).toList()
 
     companion object {
         const val FAVORITES_TITLE: String = "Favorites"

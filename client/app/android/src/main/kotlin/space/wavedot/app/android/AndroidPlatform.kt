@@ -1,5 +1,6 @@
 package space.wavedot.app.android
 
+import android.net.Uri
 import android.os.Build
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
@@ -10,6 +11,7 @@ import space.wavedot.app.shell.loadInstallId
 import space.wavedot.app.shell.SECRETS_STORE
 import space.wavedot.app.shell.SETTINGS_STORE
 import space.wavedot.core.common.KeyValueStore
+import space.wavedot.core.domain.library.ArtworkStore
 import space.wavedot.core.domain.update.AppInfo
 import space.wavedot.core.domain.update.UpdateChannel
 import space.wavedot.infra.database.createAndroidDatabase
@@ -18,6 +20,7 @@ import space.wavedot.infra.network.defaultHttpClient
 import space.wavedot.infra.playback.android.Media3AudioEngine
 import space.wavedot.infra.storage.AndroidKeystoreCipher
 import space.wavedot.infra.storage.EncryptedKeyValueStore
+import space.wavedot.infra.storage.FileArtworkStore
 import space.wavedot.infra.storage.FileKeyValueStore
 import space.wavedot.infra.streamproxy.LoopbackStreamProxy
 import space.wavedot.infra.updater.UpdateTarget
@@ -41,6 +44,12 @@ val androidModule = module {
         )
     }
     single<StreamProxy> { LoopbackStreamProxy() }
+    single<ArtworkStore> {
+        val resolver = androidContext().contentResolver
+        FileArtworkStore(File(androidContext().filesDir, "artwork"), open = { source ->
+            if (source.startsWith("content://")) resolver.openInputStream(Uri.parse(source)) else null
+        })
+    }
     single { Media3AudioEngine(androidContext(), get()) }
     single<AudioEngine> { get<Media3AudioEngine>() }
     single<LocalTrackScanner> { MediaStoreTrackScanner(androidContext()) }

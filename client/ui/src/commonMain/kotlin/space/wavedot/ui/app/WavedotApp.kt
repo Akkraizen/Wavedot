@@ -53,9 +53,12 @@ import space.wavedot.presentation.extensions.ExtensionScreen
 import space.wavedot.presentation.extensions.ExtensionsIntent
 import space.wavedot.presentation.extensions.ExtensionsUiState
 import space.wavedot.presentation.extensions.ExtensionsViewModel
+import space.wavedot.presentation.library.LibraryIntent
 import space.wavedot.presentation.library.LibraryViewModel
 import space.wavedot.presentation.library.PlaylistPickerIntent
 import space.wavedot.presentation.library.PlaylistPickerViewModel
+import space.wavedot.presentation.library.TrackEditorIntent
+import space.wavedot.presentation.library.TrackEditorViewModel
 import space.wavedot.presentation.player.LyricsViewModel
 import space.wavedot.presentation.player.PlayerIntent
 import space.wavedot.presentation.player.PlayerUiState
@@ -64,6 +67,7 @@ import space.wavedot.presentation.search.SearchViewModel
 import space.wavedot.presentation.settings.AppearanceViewModel
 import space.wavedot.presentation.settings.SettingsViewModel
 import space.wavedot.ui.designsystem.LocalExtraTrackActions
+import space.wavedot.ui.designsystem.LocalTrackEdits
 import space.wavedot.ui.designsystem.SectionHeader
 import space.wavedot.ui.designsystem.TrackAction
 import space.wavedot.ui.designsystem.WavedotIcons
@@ -75,6 +79,7 @@ import space.wavedot.ui.extensions.PluginScreenView
 import space.wavedot.ui.extensions.vector
 import space.wavedot.ui.library.LibraryScreen
 import space.wavedot.ui.library.PlaylistPickerSheet
+import space.wavedot.ui.library.TrackEditDialog
 import space.wavedot.ui.player.MiniPlayer
 import space.wavedot.ui.player.NowPlayingPanel
 import space.wavedot.ui.player.NowPlayingScreen
@@ -110,6 +115,7 @@ private class AppChrome(
     val playingId: MediaId?,
     val onAddToPlaylist: (List<Track>) -> Unit,
     val accents: List<AccentColor>,
+    val snackbar: SnackbarHostState,
 )
 
 @Composable
@@ -138,27 +144,33 @@ fun WavedotApp(
         val lyricsState by lyricsViewModel.state.collectAsStateWithLifecycle()
         val pickerViewModel = koinViewModel<PlaylistPickerViewModel>()
         val pickerState by pickerViewModel.state.collectAsStateWithLifecycle()
+        val editorViewModel = koinViewModel<TrackEditorViewModel>()
+        val editorState by editorViewModel.state.collectAsStateWithLifecycle()
         val addToPlaylist: (List<Track>) -> Unit = { pickerViewModel.onIntent(PlaylistPickerIntent.Open(it)) }
         val items = navItems(extensionsState.screens)
         val current = destination.takeIf { key -> items.any { it.key == key } } ?: LIBRARY
-        val chrome = AppChrome(extensions, extensionsState, playerState.track?.id, addToPlaylist, pluginAccents)
+        val snackbar = remember { SnackbarHostState() }
+        val chrome = AppChrome(extensions, extensionsState, playerState.track?.id, addToPlaylist, pluginAccents, snackbar)
         val extraTrackActions = remember(extensionsState) {
             { track: Track ->
-                extensions.trackActions(track).map { action ->
-                    TrackAction(action.label, action.icon.vector) {
-                        extensions.onIntent(ExtensionsIntent.RunTrackAction(action.key, track))
+                listOf(TrackAction("Edit details", WavedotIcons.Edit) { editorViewModel.onIntent(TrackEditorIntent.Open(track)) }) +
+                    extensions.trackActions(track).map { action ->
+                        TrackAction(action.label, action.icon.vector) {
+                            extensions.onIntent(ExtensionsIntent.RunTrackAction(action.key, track))
+                        }
                     }
-                }
             }
         }
-        val snackbar = remember { SnackbarHostState() }
         LaunchedEffect(extensionsState.message) {
             val message = extensionsState.message ?: return@LaunchedEffect
             snackbar.showSnackbar(message)
             extensions.onIntent(ExtensionsIntent.DismissMessage)
         }
 
-        CompositionLocalProvider(LocalExtraTrackActions provides extraTrackActions) {
+        CompositionLocalProvider(
+            LocalExtraTrackActions provides extraTrackActions,
+            LocalTrackEdits provides editorState.edits,
+        ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxSize()) {
                     titleBar()
@@ -200,6 +212,7 @@ fun WavedotApp(
                             )
                         }
                         PlaylistPickerSheet(pickerState, pickerViewModel::onIntent)
+                        editorState.session?.let { TrackEditDialog(it, editorViewModel::onIntent) }
                         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
                     }
                 }
@@ -331,6 +344,11 @@ private fun DestinationContent(destination: String, chrome: AppChrome) {
         destination == LIBRARY -> {
             val viewModel = koinViewModel<LibraryViewModel>()
             val state by viewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.message) {
+                val message = state.message ?: return@LaunchedEffect
+                viewModel.onIntent(LibraryIntent.DismissMessage)
+                chrome.snackbar.showSnackbar(message)
+            }
             LibraryScreen(state, viewModel::onIntent, chrome.onAddToPlaylist, footer = { LibrarySections(chrome) })
         }
         destination == SEARCH -> {

@@ -1,0 +1,20 @@
+ALTER TABLE playlist ADD COLUMN author TEXT;
+
+ALTER TABLE playlist ADD COLUMN cover_url TEXT;
+
+ALTER TABLE playlist ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+
+UPDATE playlist SET position = (
+    SELECT COUNT(*) FROM playlist AS other
+    WHERE other.updated_at > playlist.updated_at
+        OR (other.updated_at = playlist.updated_at AND other.created_at > playlist.created_at)
+        OR (other.updated_at = playlist.updated_at AND other.created_at = playlist.created_at AND other.id < playlist.id)
+);
+
+CREATE TABLE track_edit (
+    media_id TEXT NOT NULL PRIMARY KEY,
+    title TEXT,
+    artists TEXT,
+    artwork_url TEXT,
+    updated_at INTEGER NOT NULL
+);

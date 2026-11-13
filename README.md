@@ -19,7 +19,8 @@ This is an early scaffold. The following already works and is covered by tests:
 - the play queue, with shuffle and repeat
 - aggregated search across all sources
 - favorites, stored in SQLite and mirrored to sources that support likes
-- local playlists, with a "Save to" sheet reachable from every track and from the player
+- local playlists, with a "Save to" sheet reachable from every track and from the player, a manual order, an author and a custom cover
+- editable track details (title, artists, artwork) that apply everywhere and can be restored
 - the plugin system, with the built-in **Yandex Music** plugin (signed `get-file-info`, AES-CTR decryption on the fly, seekable streams)
 - free sources: **Audius** and **Internet radio** (Radio Browser) work without an account; **Subsonic** connects to your own Navidrome, Gonic, Airsonic or Ampache server
 - search across all sources, with a filter for each source

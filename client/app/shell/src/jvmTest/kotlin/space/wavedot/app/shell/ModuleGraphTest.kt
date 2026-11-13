@@ -14,8 +14,10 @@ import space.wavedot.core.common.KeyValueStore
 import space.wavedot.core.contract.MediaSourceRegistry
 import space.wavedot.core.data.plugin.PluginManager
 import space.wavedot.core.data.plugin.PluginStatus
+import space.wavedot.core.domain.library.ArtworkStore
 import space.wavedot.core.domain.update.AppInfo
 import space.wavedot.core.testing.FakeAudioEngine
+import space.wavedot.core.testing.InMemoryArtworkStore
 import space.wavedot.core.testing.TestTracks
 import space.wavedot.infra.database.createJvmDatabase
 import space.wavedot.infra.updater.UpdateTarget
@@ -42,6 +44,7 @@ class ModuleGraphTest {
         includes(jvmPlatformModule)
         single { HttpClient(MockEngine { respondOk() }) }
         single { createJvmDatabase(null) }
+        single<ArtworkStore> { InMemoryArtworkStore() }
         single<KeyValueStore>(SETTINGS_STORE) { InMemoryKeyValueStore() }
         single<KeyValueStore>(SECRETS_STORE) { InMemoryKeyValueStore() }
         single<AudioEngine> { FakeAudioEngine() }
@@ -73,6 +76,7 @@ class ModuleGraphTest {
         koin.get<space.wavedot.presentation.player.LyricsViewModel>()
         koin.get<space.wavedot.presentation.library.LibraryViewModel>()
         koin.get<space.wavedot.presentation.library.PlaylistPickerViewModel>()
+        koin.get<space.wavedot.presentation.library.TrackEditorViewModel>()
         koin.get<space.wavedot.presentation.search.SearchViewModel>()
         koin.get<space.wavedot.presentation.settings.SettingsViewModel>()
         koin.get<space.wavedot.presentation.settings.AppearanceViewModel>()

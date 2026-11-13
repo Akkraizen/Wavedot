@@ -18,7 +18,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -43,6 +46,7 @@ import space.wavedot.core.model.Track
 import space.wavedot.presentation.library.CollectionDetails
 import space.wavedot.presentation.library.LibraryCollection
 import space.wavedot.presentation.library.LibraryIntent
+import space.wavedot.presentation.library.LibraryShelf
 import space.wavedot.presentation.library.LibraryUiState
 import space.wavedot.ui.designsystem.EmptyState
 import space.wavedot.ui.designsystem.PlaylistCard
@@ -52,6 +56,11 @@ import space.wavedot.ui.designsystem.SegmentGap
 import space.wavedot.ui.designsystem.TrackAction
 import space.wavedot.ui.designsystem.TrackListItem
 import space.wavedot.ui.designsystem.WavedotIcons
+import space.wavedot.ui.designsystem.dragHandle
+import space.wavedot.ui.designsystem.draggedItem
+import space.wavedot.ui.designsystem.longPressDrag
+import space.wavedot.ui.designsystem.rememberGridReorderState
+import space.wavedot.ui.designsystem.rememberListReorderState
 import space.wavedot.ui.designsystem.toLength
 import space.wavedot.ui.designsystem.trackCount
 
@@ -84,18 +93,36 @@ fun LibraryScreen(
                 Text("New playlist")
             }
         }
+        val gridState = rememberLazyGridState()
+        val fixed = state.shelves.filter { it.collection !is LibraryCollection.Playlist }
+        val reorder = rememberGridReorderState(
+            items = state.shelves.filter { it.collection is LibraryCollection.Playlist },
+            gridState = gridState,
+            key = { it.collection.key },
+            onMove = { shelf, index -> (shelf.collection as? LibraryCollection.Playlist)?.let { onIntent(LibraryIntent.MovePlaylist(it.id, index)) } },
+        )
         LazyVerticalGrid(
             columns = GridCells.Adaptive(168.dp),
+            state = gridState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         ) {
-            items(state.shelves, key = { it.collection.key }) { shelf ->
-                PlaylistCard(
-                    title = shelf.title,
-                    subtitle = trackCount(shelf.trackCount),
-                    covers = shelf.covers,
-                    icon = shelf.collection.icon,
-                    onClick = { onIntent(LibraryIntent.Open(shelf.collection)) },
+            items(fixed, key = { it.collection.key }) { shelf ->
+                ShelfCard(shelf, onIntent)
+            }
+            val playlists = reorder.items
+            itemsIndexed(playlists, key = { _, shelf -> shelf.collection.key }) { index, shelf ->
+                val key = shelf.collection.key
+                ShelfCard(
+                    shelf = shelf,
+                    onIntent = onIntent,
+                    actions = moveActions(index, playlists.size) { target ->
+                        (shelf.collection as? LibraryCollection.Playlist)?.let { onIntent(LibraryIntent.MovePlaylist(it.id, target)) }
+                    },
+                    modifier = Modifier
+                        .then(if (reorder.isDragging(key)) Modifier else Modifier.animateItem())
+                        .draggedItem(reorder, key)
+                        .longPressDrag(reorder, key),
                 )
             }
             item(key = "footer", span = { GridItemSpan(maxLineSpan) }) { footer() }
@@ -111,6 +138,35 @@ fun LibraryScreen(
             },
             onDismiss = { creating = false },
         )
+    }
+}
+
+@Composable
+private fun ShelfCard(
+    shelf: LibraryShelf,
+    onIntent: (LibraryIntent) -> Unit,
+    modifier: Modifier = Modifier,
+    actions: List<TrackAction> = emptyList(),
+) {
+    PlaylistCard(
+        title = shelf.title,
+        subtitle = listOfNotNull(shelf.author, trackCount(shelf.trackCount)).joinToString(" · "),
+        covers = shelf.covers,
+        icon = shelf.collection.icon,
+        onClick = { onIntent(LibraryIntent.Open(shelf.collection)) },
+        actions = actions,
+        modifier = modifier,
+    )
+}
+
+private fun moveActions(index: Int, count: Int, move: (Int) -> Unit): List<TrackAction> = buildList {
+    if (index > 0) {
+        add(TrackAction("Move to top", WavedotIcons.ArrowUpward) { move(0) })
+        add(TrackAction("Move up", WavedotIcons.ArrowUpward) { move(index - 1) })
+    }
+    if (index < count - 1) {
+        add(TrackAction("Move down", WavedotIcons.ArrowDownward) { move(index + 1) })
+        add(TrackAction("Move to bottom", WavedotIcons.ArrowDownward) { move(count - 1) })
     }
 }
 
@@ -136,9 +192,17 @@ private fun CollectionScreen(
     onAddToPlaylist: (List<Track>) -> Unit,
     modifier: Modifier,
 ) {
-    var renaming by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val reorder = rememberListReorderState(
+        items = details.tracks,
+        listState = listState,
+        key = { it.id.toString() },
+        onMove = { track, index -> onIntent(LibraryIntent.MoveTrack(track, index)) },
+    )
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(SegmentGap),
@@ -149,37 +213,52 @@ private fun CollectionScreen(
                 scanning = state.scanning,
                 onIntent = onIntent,
                 onAddToPlaylist = { onAddToPlaylist(details.tracks) },
-                onRename = { renaming = true },
+                onEdit = { editing = true },
                 onDelete = { deleting = true },
             )
         }
         if (details.tracks.isEmpty()) {
             item(key = "empty") { CollectionEmptyState(details.collection) }
         } else {
-            itemsIndexed(details.tracks, key = { _, track -> track.id.toString() }) { index, track ->
+            val tracks = if (details.editable) reorder.items else details.tracks
+            itemsIndexed(tracks, key = { _, track -> track.id.toString() }) { index, track ->
+                val key = track.id.toString()
                 TrackListItem(
                     track = track,
                     index = index,
-                    count = details.tracks.size,
+                    count = tracks.size,
                     favorite = track.id in state.favoriteIds,
                     playing = track.id == state.playingId,
-                    onClick = { onIntent(LibraryIntent.Play(index)) },
+                    onClick = { onIntent(LibraryIntent.Play(details.tracks.indexOf(track))) },
                     onToggleFavorite = { onIntent(LibraryIntent.ToggleFavorite(track)) },
-                    actions = trackActions(details, track, onIntent, onAddToPlaylist),
+                    actions = trackActions(details, track, index, tracks.size, onIntent, onAddToPlaylist),
+                    dragHandle = if (details.editable && tracks.size > 1) {
+                        {
+                            Icon(
+                                imageVector = WavedotIcons.DragHandle,
+                                contentDescription = "Drag to reorder",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp).size(24.dp).dragHandle(reorder, key),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .then(if (reorder.isDragging(key)) Modifier else Modifier.animateItem())
+                        .draggedItem(reorder, key),
                 )
             }
         }
     }
-    if (renaming) {
-        PlaylistNameDialog(
-            title = "Rename playlist",
-            confirmLabel = "Save",
-            initial = details.title,
-            onConfirm = {
-                renaming = false
-                onIntent(LibraryIntent.RenamePlaylist(it))
+    if (editing) {
+        PlaylistEditDialog(
+            details = details,
+            onConfirm = { title, author, cover ->
+                editing = false
+                onIntent(LibraryIntent.EditPlaylist(title, author, cover))
             },
-            onDismiss = { renaming = false },
+            onDismiss = { editing = false },
         )
     }
     if (deleting) {
@@ -197,12 +276,15 @@ private fun CollectionScreen(
 private fun trackActions(
     details: CollectionDetails,
     track: Track,
+    index: Int,
+    count: Int,
     onIntent: (LibraryIntent) -> Unit,
     onAddToPlaylist: (List<Track>) -> Unit,
 ): List<TrackAction> = buildList {
     add(TrackAction("Add to playlist", WavedotIcons.PlaylistAdd) { onAddToPlaylist(listOf(track)) })
     add(TrackAction("Play next", WavedotIcons.QueueMusic) { onIntent(LibraryIntent.PlayNext(track)) })
     if (details.editable) {
+        addAll(moveActions(index, count) { target -> onIntent(LibraryIntent.MoveTrack(track, target)) })
         add(TrackAction("Remove from playlist", WavedotIcons.Delete) { onIntent(LibraryIntent.RemoveFromCollection(track)) })
     }
 }
@@ -213,7 +295,7 @@ private fun CollectionHeader(
     scanning: Boolean,
     onIntent: (LibraryIntent) -> Unit,
     onAddToPlaylist: () -> Unit,
-    onRename: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Column {
@@ -248,6 +330,9 @@ private fun CollectionHeader(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                details.author?.let {
+                    Text(it, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Text(
                     text = listOfNotNull(
                         trackCount(details.tracks.size),
@@ -281,7 +366,7 @@ private fun CollectionHeader(
                     Row {
                         HeaderAction(WavedotIcons.PlaylistAdd, "Add all to playlist", enabled = details.tracks.isNotEmpty(), onClick = onAddToPlaylist)
                         if (details.editable) {
-                            HeaderAction(WavedotIcons.Edit, "Rename", onClick = onRename)
+                            HeaderAction(WavedotIcons.Edit, "Edit playlist", onClick = onEdit)
                             HeaderAction(WavedotIcons.Delete, "Delete playlist", onClick = onDelete)
                         }
                         if (details.collection == LibraryCollection.Local) {

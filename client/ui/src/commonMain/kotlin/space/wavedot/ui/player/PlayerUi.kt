@@ -58,13 +58,14 @@ import space.wavedot.ui.designsystem.TrackAction
 import space.wavedot.ui.designsystem.TrackActionsMenu
 import space.wavedot.ui.designsystem.TrackListItem
 import space.wavedot.ui.designsystem.WavedotIcons
+import space.wavedot.ui.designsystem.displayed
 import space.wavedot.ui.designsystem.toClock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun MiniPlayer(state: PlayerUiState, onIntent: (PlayerIntent) -> Unit, onExpand: () -> Unit, modifier: Modifier = Modifier) {
-    val track = state.track ?: return
+    val track = state.track?.displayed() ?: return
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         shape = MaterialTheme.shapes.extraLarge,
@@ -78,7 +79,7 @@ fun MiniPlayer(state: PlayerUiState, onIntent: (PlayerIntent) -> Unit, onExpand:
             ) {
                 Artwork(
                     seed = track.album?.title ?: track.title,
-            url = track.artwork?.url,
+                    url = track.artwork?.url,
                     size = 48.dp,
                     shape = MaterialShapes.Cookie9Sided.toShape(),
                     spinning = state.isPlaying,
@@ -104,7 +105,8 @@ fun PlayerBar(
     onShowLyrics: () -> Unit = onExpand,
     onAddToPlaylist: (List<Track>) -> Unit = {},
 ) {
-    val track = state.track ?: return
+    val original = state.track ?: return
+    val track = original.displayed()
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -119,7 +121,7 @@ fun PlayerBar(
             ) {
                 Artwork(
                     seed = track.album?.title ?: track.title,
-            url = track.artwork?.url,
+                    url = track.artwork?.url,
                     size = 64.dp,
                     shape = MaterialShapes.Cookie9Sided.toShape(),
                     spinning = state.isPlaying,
@@ -127,8 +129,8 @@ fun PlayerBar(
                 Spacer(Modifier.width(14.dp))
                 TrackTitles(state, Modifier.weight(1f, fill = false))
                 FavoriteToggle(state.favorite, { onIntent(PlayerIntent.ToggleFavorite) })
-                AddToPlaylistButton { onAddToPlaylist(listOf(track)) }
-                ExtraTrackActions(track)
+                AddToPlaylistButton { onAddToPlaylist(listOf(original)) }
+                ExtraTrackActions(original)
             }
             Column(
                 modifier = Modifier.weight(1.4f),
@@ -238,7 +240,8 @@ private fun NowPlayingHero(
     onAddToPlaylist: (List<Track>) -> Unit,
     modifier: Modifier,
 ) {
-    val track = state.track ?: return
+    val original = state.track ?: return
+    val track = original.displayed()
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Artwork(
             seed = track.album?.title ?: track.title,
@@ -272,8 +275,8 @@ private fun NowPlayingHero(
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.widthIn(max = 520.dp)) {
             FavoriteToggle(state.favorite, { onIntent(PlayerIntent.ToggleFavorite) })
-            AddToPlaylistButton { onAddToPlaylist(listOf(track)) }
-            ExtraTrackActions(track)
+            AddToPlaylistButton { onAddToPlaylist(listOf(original)) }
+            ExtraTrackActions(original)
             VolumeControl(state, onIntent, Modifier.weight(1f))
         }
     }
@@ -324,7 +327,7 @@ private fun QueuePane(
 
 @Composable
 private fun TrackTitles(state: PlayerUiState, modifier: Modifier) {
-    val track = state.track ?: return
+    val track = state.track?.displayed() ?: return
     Column(modifier) {
         Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
         Text(

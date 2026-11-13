@@ -187,7 +187,9 @@ fun TrackListItem(
     onToggleFavorite: (() -> Unit)?,
     modifier: Modifier = Modifier,
     actions: List<TrackAction> = emptyList(),
+    dragHandle: (@Composable () -> Unit)? = null,
 ) {
+    val shown = track.displayed()
     SegmentedListItem(
         onClick = onClick,
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
@@ -195,33 +197,34 @@ fun TrackListItem(
         colors = segmentedItemColors(),
         leadingContent = {
             Artwork(
-                seed = track.album?.title ?: track.title,
+                seed = shown.album?.title ?: shown.title,
                 size = 48.dp,
-                url = track.artwork?.url,
+                url = shown.artwork?.url,
                 shape = if (playing) MaterialShapes.Cookie9Sided.toShape() else MaterialTheme.shapes.medium,
                 spinning = playing,
             )
         },
         supportingContent = {
             Text(
-                text = track.artistLine.ifEmpty { track.id.source.value },
+                text = shown.artistLine.ifEmpty { shown.id.source.value },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                track.duration?.let {
+                shown.duration?.let {
                     Text(it.toClock(), style = MaterialTheme.typography.labelMedium)
                 }
                 onToggleFavorite?.let { FavoriteToggle(favorite, it) }
                 val allActions = actions + LocalExtraTrackActions.current(track)
                 if (allActions.isNotEmpty()) TrackActionsMenu(allActions)
+                dragHandle?.invoke()
             }
         },
     ) {
         Text(
-            text = track.title,
+            text = shown.title,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -314,20 +317,26 @@ fun PlaylistCard(
     modifier: Modifier = Modifier,
     covers: List<String> = emptyList(),
     icon: ImageVector? = null,
+    actions: List<TrackAction> = emptyList(),
 ) {
     BoxWithConstraints(modifier.clip(MaterialTheme.shapes.large).clickable(onClick = onClick).padding(8.dp)) {
         val coverSize = maxWidth
         Column {
             PlaylistCover(seed = title, size = coverSize, covers = covers, icon = icon)
             Spacer(Modifier.height(8.dp))
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (actions.isNotEmpty()) TrackActionsMenu(actions)
+            }
         }
     }
 }

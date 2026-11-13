@@ -9,6 +9,7 @@ import space.wavedot.app.shell.PlatformEnvironment
 import space.wavedot.app.shell.SECRETS_STORE
 import space.wavedot.app.shell.SETTINGS_STORE
 import space.wavedot.core.common.KeyValueStore
+import space.wavedot.core.domain.library.ArtworkStore
 import space.wavedot.core.domain.update.AppInfo
 import space.wavedot.core.domain.update.UpdateChannel
 import space.wavedot.infra.database.createJvmDatabase
@@ -17,6 +18,7 @@ import space.wavedot.infra.network.defaultHttpClient
 import space.wavedot.infra.playback.desktop.FfmpegAudioEngine
 import space.wavedot.infra.storage.DesktopSecretCipher
 import space.wavedot.infra.storage.EncryptedKeyValueStore
+import space.wavedot.infra.storage.FileArtworkStore
 import space.wavedot.infra.storage.FileKeyValueStore
 import space.wavedot.infra.streamproxy.LoopbackStreamProxy
 import space.wavedot.infra.updater.UpdateTarget
@@ -63,6 +65,7 @@ val desktopModule = module {
         DesktopSecretCipher.forCurrentSystem()?.let { EncryptedKeyValueStore(file, it) } ?: file
     }
     single<StreamProxy> { LoopbackStreamProxy() }
+    single<ArtworkStore> { FileArtworkStore(File(DesktopPaths.dataDir, "artwork")) }
     single<AudioEngine> { FfmpegAudioEngine(get()) }
     single<LocalTrackScanner> {
         val folders = get<MusicFolders>()

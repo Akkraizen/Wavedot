@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import space.wavedot.core.domain.library.ArtworkChange
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -35,6 +36,7 @@ class LibraryViewModelTest {
             fixture.editor,
             fixture.player,
             fixture.toggleFavorite,
+            fixture.trackEdits,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         return viewModel to fixture
@@ -89,13 +91,17 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun renameAndDelete() = runTest(dispatcher) {
+    fun editAndDelete() = runTest(dispatcher) {
         val (viewModel, fixture) = create()
         val id = fixture.editor.create("Mix")
         viewModel.onIntent(LibraryIntent.Open(LibraryCollection.Playlist(id)))
-        viewModel.onIntent(LibraryIntent.RenamePlaylist("Night drive"))
+        viewModel.onIntent(LibraryIntent.EditPlaylist("Night drive", "Igor", ArtworkChange.Replace("/cover.png")))
         advanceUntilIdle()
-        assertEquals("Night drive", viewModel.state.value.opened!!.title)
+        val opened = viewModel.state.value.opened!!
+        assertEquals("Night drive", opened.title)
+        assertEquals("Igor", opened.author)
+        assertEquals(listOf(opened.customCover!!), opened.covers)
+        assertEquals("Igor", viewModel.state.value.shelves.last().author)
 
         viewModel.onIntent(LibraryIntent.DeletePlaylist)
         advanceUntilIdle()
@@ -113,4 +119,48 @@ class LibraryViewModelTest {
         advanceUntilIdle()
         assertEquals(fixture.tracks[1], fixture.player.state.first { it.current != null }.current)
     }
+
+    @Test
+    fun movesPlaylistsAndTracks() = runTest(dispatcher) {
+        val (viewModel, fixture) = create()
+        val first = fixture.editor.create("One", fixture.tracks.take(3))
+        val second = fixture.editor.create("Two")
+        advanceUntilIdle()
+        assertEquals(listOf(second, first), viewModel.state.value.playlistIds())
+
+        viewModel.onIntent(LibraryIntent.MovePlaylist(second, 1))
+        advanceUntilIdle()
+        assertEquals(listOf(first, second), viewModel.state.value.playlistIds())
+
+        viewModel.onIntent(LibraryIntent.Open(LibraryCollection.Playlist(first)))
+        viewModel.onIntent(LibraryIntent.MoveTrack(fixture.tracks[0], 2))
+        advanceUntilIdle()
+        assertEquals(listOf(fixture.tracks[1], fixture.tracks[2], fixture.tracks[0]), viewModel.state.value.opened!!.tracks)
+    }
+
+    @Test
+    fun coversFollowTrackEditsWhileTracksStayOriginal() = runTest(dispatcher) {
+        val (viewModel, fixture) = create()
+        fixture.editTrack(fixture.tracks[0], fixture.tracks[0].title, fixture.tracks[0].artistLine, ArtworkChange.Replace("/a.png"))
+        viewModel.onIntent(LibraryIntent.Open(LibraryCollection.Local))
+        advanceUntilIdle()
+
+        val opened = viewModel.state.value.opened!!
+        assertEquals(fixture.artwork.stored.single(), opened.covers.first())
+        assertEquals(fixture.tracks.take(2), opened.tracks)
+    }
+
+    @Test
+    fun reportsFailures() = runTest(dispatcher) {
+        val (viewModel, _) = create()
+        viewModel.onIntent(LibraryIntent.MovePlaylist("missing", 0))
+        advanceUntilIdle()
+        assertEquals(true, viewModel.state.value.message?.isNotEmpty())
+
+        viewModel.onIntent(LibraryIntent.DismissMessage)
+        advanceUntilIdle()
+        assertNull(viewModel.state.value.message)
+    }
+
+    private fun LibraryUiState.playlistIds() = shelves.mapNotNull { (it.collection as? LibraryCollection.Playlist)?.id }
 }

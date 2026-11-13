@@ -29,7 +29,10 @@ class SqlPlaylistRepository(
     ) { rows, covers ->
         val coversByPlaylist = covers.groupBy({ it.playlist_id }, { it.artwork_url!! })
         rows.map { row ->
-            summaryOf(row.id, row.title, row.track_count, row.duration_ms, row.created_at, row.updated_at, coversByPlaylist[row.id].orEmpty())
+            summaryOf(
+                row.id, row.title, row.author, row.cover_url, row.track_count, row.duration_ms, row.created_at, row.updated_at,
+                coversByPlaylist[row.id].orEmpty(),
+            )
         }
     }
 
@@ -46,7 +49,7 @@ class SqlPlaylistRepository(
         }
         PlaylistDetails(
             summary = summaryOf(
-                row.id, row.title, row.track_count, row.duration_ms, row.created_at, row.updated_at,
+                row.id, row.title, row.author, row.cover_url, row.track_count, row.duration_ms, row.created_at, row.updated_at,
                 mapped.mapNotNull { it.track.artwork?.url },
             ),
             entries = mapped,
@@ -65,12 +68,39 @@ class SqlPlaylistRepository(
         queries.exists(id).executeAsOne() > 0
     }
 
+    override suspend fun summary(id: String): PlaylistSummary? = withContext(dispatcher) {
+        queries.selectSummary(id).executeAsOneOrNull()?.let { row ->
+            val covers = queries.selectCovers().executeAsList().filter { it.playlist_id == id }.map { it.artwork_url!! }
+            summaryOf(row.id, row.title, row.author, row.cover_url, row.track_count, row.duration_ms, row.created_at, row.updated_at, covers)
+        }
+    }
+
     override suspend fun create(id: String, title: String, at: Long): Unit = withContext(dispatcher) {
         queries.insertPlaylist(id, title, at, at)
     }
 
     override suspend fun rename(id: String, title: String, at: Long): Unit = withContext(dispatcher) {
         queries.rename(title, at, id)
+    }
+
+    override suspend fun update(id: String, title: String, author: String?, coverUrl: String?, at: Long): Unit = withContext(dispatcher) {
+        queries.update(title, author, coverUrl, at, id)
+    }
+
+    override suspend fun move(id: String, toIndex: Int): Unit = withContext(dispatcher) {
+        database.transaction {
+            queries.selectOrder().executeAsList().moved(id, toIndex)?.forEachIndexed { position, playlistId ->
+                queries.setPosition(position.toLong(), playlistId)
+            }
+        }
+    }
+
+    override suspend fun moveTrack(id: String, trackId: MediaId, toIndex: Int, at: Long): Unit = withContext(dispatcher) {
+        database.transaction {
+            val reordered = queries.selectEntryOrder(id).executeAsList().moved(trackId.toString(), toIndex) ?: return@transaction
+            reordered.forEachIndexed { position, mediaId -> queries.setEntryPosition(position.toLong(), id, mediaId) }
+            queries.touch(at, id)
+        }
     }
 
     override suspend fun delete(id: String): Unit = withContext(dispatcher) {
@@ -118,9 +148,17 @@ class SqlPlaylistRepository(
         }
     }
 
+    private fun List<String>.moved(item: String, toIndex: Int): List<String>? {
+        if (item !in this) return null
+        val rest = this - item
+        return rest.toMutableList().apply { add(toIndex.coerceIn(0, rest.size), item) }
+    }
+
     private fun summaryOf(
         id: String,
         title: String,
+        author: String?,
+        coverUrl: String?,
         trackCount: Long,
         durationMs: Long,
         createdAt: Long,
@@ -129,9 +167,11 @@ class SqlPlaylistRepository(
     ) = PlaylistSummary(
         id = id,
         title = title,
+        author = author,
+        coverUrl = coverUrl,
         trackCount = trackCount.toInt(),
         duration = durationMs.milliseconds,
-        covers = covers.distinct().take(MAX_COVERS),
+        covers = coverUrl?.let(::listOf) ?: covers.distinct().take(MAX_COVERS),
         createdAt = createdAt,
         updatedAt = updatedAt,
     )

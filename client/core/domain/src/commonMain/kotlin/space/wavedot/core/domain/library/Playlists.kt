@@ -8,6 +8,8 @@ import kotlin.time.Duration
 data class PlaylistSummary(
     val id: String,
     val title: String,
+    val author: String? = null,
+    val coverUrl: String? = null,
     val trackCount: Int,
     val duration: Duration,
     val covers: List<String>,
@@ -38,7 +40,15 @@ interface PlaylistRepository {
 
     suspend fun create(id: String, title: String, at: Long)
 
+    suspend fun summary(id: String): PlaylistSummary?
+
     suspend fun rename(id: String, title: String, at: Long)
+
+    suspend fun update(id: String, title: String, author: String?, coverUrl: String?, at: Long)
+
+    suspend fun move(id: String, toIndex: Int)
+
+    suspend fun moveTrack(id: String, trackId: MediaId, toIndex: Int, at: Long)
 
     suspend fun delete(id: String)
 

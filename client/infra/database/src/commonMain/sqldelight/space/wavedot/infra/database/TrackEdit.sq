@@ -1,0 +1,19 @@
+CREATE TABLE track_edit (
+    media_id TEXT NOT NULL PRIMARY KEY,
+    title TEXT,
+    artists TEXT,
+    artwork_url TEXT,
+    updated_at INTEGER NOT NULL
+);
+
+selectAll:
+SELECT * FROM track_edit;
+
+select:
+SELECT * FROM track_edit WHERE media_id = ?;
+
+upsert:
+INSERT OR REPLACE INTO track_edit(media_id, title, artists, artwork_url, updated_at) VALUES (?, ?, ?, ?, ?);
+
+delete:
+DELETE FROM track_edit WHERE media_id = ?;

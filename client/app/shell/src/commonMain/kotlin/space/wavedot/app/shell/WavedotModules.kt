@@ -24,11 +24,13 @@ import space.wavedot.core.data.source.DefaultLyricsProviderRegistry
 import space.wavedot.core.data.source.DefaultMediaSourceRegistry
 import space.wavedot.core.data.source.DefaultUiExtensionRegistry
 import space.wavedot.core.domain.artwork.ResolveArtwork
+import space.wavedot.core.domain.library.EditTrack
 import space.wavedot.core.domain.library.FavoritesRepository
 import space.wavedot.core.domain.library.LocalLibrary
 import space.wavedot.core.domain.library.PlaylistEditor
 import space.wavedot.core.domain.library.PlaylistRepository
 import space.wavedot.core.domain.library.ToggleFavorite
+import space.wavedot.core.domain.library.TrackEditRepository
 import space.wavedot.core.domain.lyrics.GetLyrics
 import space.wavedot.core.domain.lyrics.LyricsCache
 import space.wavedot.core.domain.player.FixedPlaybackPreferences
@@ -46,6 +48,7 @@ import space.wavedot.core.model.AudioQuality
 import space.wavedot.infra.database.SqlFavoritesRepository
 import space.wavedot.infra.database.SqlLyricsCache
 import space.wavedot.infra.database.SqlPlaylistRepository
+import space.wavedot.infra.database.SqlTrackEditRepository
 import space.wavedot.infra.database.SqlSyncStateStore
 import space.wavedot.infra.hub.HubClient
 import space.wavedot.infra.hub.HubSettings
@@ -59,6 +62,7 @@ import space.wavedot.plugin.yandexmusic.YandexMusicPlugin
 import space.wavedot.presentation.extensions.ExtensionsViewModel
 import space.wavedot.presentation.library.LibraryViewModel
 import space.wavedot.presentation.library.PlaylistPickerViewModel
+import space.wavedot.presentation.library.TrackEditorViewModel
 import space.wavedot.presentation.player.LyricsViewModel
 import space.wavedot.presentation.player.PlayerViewModel
 import space.wavedot.presentation.search.SearchViewModel
@@ -101,7 +105,9 @@ val coreModule: Module = module {
     single { MusicFolders(get<KeyValueStore>(SETTINGS_STORE)) }
     single<FavoritesRepository> { SqlFavoritesRepository(get(), Dispatchers.IO) }
     single<PlaylistRepository> { SqlPlaylistRepository(get(), Dispatchers.IO) }
-    factory { PlaylistEditor(get(), get()) }
+    factory { PlaylistEditor(get(), get(), get()) }
+    single<TrackEditRepository> { SqlTrackEditRepository(get(), Dispatchers.IO) }
+    factory { EditTrack(get(), get(), get()) }
     single<SyncStateStore> { SqlSyncStateStore(get(), Dispatchers.IO) }
     single { HubSettings(get(SETTINGS_STORE), get(SECRETS_STORE)) }
     single { HubClient(get(), get()) } bind SyncGateway::class
@@ -142,6 +148,7 @@ val viewModelModule: Module = module {
     viewModelOf(::LyricsViewModel)
     viewModelOf(::LibraryViewModel)
     viewModelOf(::PlaylistPickerViewModel)
+    viewModelOf(::TrackEditorViewModel)
     viewModel { SearchViewModel(get(), get(), get(), get(), get()) }
     viewModelOf(::SettingsViewModel)
     viewModelOf(::AppearanceViewModel)

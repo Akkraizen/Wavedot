@@ -50,6 +50,7 @@ import space.wavedot.ui.designsystem.PlaylistCover
 import space.wavedot.ui.designsystem.SegmentGap
 import space.wavedot.ui.designsystem.WavedotIcons
 import space.wavedot.ui.designsystem.segmentedItemColors
+import space.wavedot.ui.designsystem.displayed
 import space.wavedot.ui.designsystem.trackCount
 
 @Composable
@@ -112,8 +113,9 @@ fun PlaylistPickerSheet(state: PlaylistPickerUiState, onIntent: (PlaylistPickerI
     }
 }
 
+@Composable
 private fun subject(state: PlaylistPickerUiState): String {
-    val single = state.tracks.singleOrNull() ?: return trackCount(state.tracks.size)
+    val single = state.tracks.singleOrNull()?.displayed() ?: return trackCount(state.tracks.size)
     return listOf(single.title, single.artistLine).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 

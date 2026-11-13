@@ -20,5 +20,8 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
         }
+        jvmMain.dependencies {
+            implementation(libs.filekit.dialogs)
+        }
     }
 }

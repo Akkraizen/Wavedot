@@ -19,7 +19,8 @@ media3 = "1.11.1"
 bytedeco-ffmpeg = "8.1.2-1.5.14"
 bytedeco-javacpp = "1.5.14"
 jaudiotagger = "3.0.1"
-jna = "5.17.0"
+jna = "5.19.1"
+filekit = "0.16.0"
 exposed = "1.6.1"
 flyway = "13.12.0"
 postgresql = "42.7.14"
@@ -94,6 +95,7 @@ bytedeco-ffmpeg = { module = "org.bytedeco:ffmpeg", version.ref = "bytedeco-ffmp
 bytedeco-javacpp = { module = "org.bytedeco:javacpp", version.ref = "bytedeco-javacpp" }
 jaudiotagger = { module = "net.jthink:jaudiotagger", version.ref = "jaudiotagger" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
+filekit-dialogs = { module = "io.github.vinceglb:filekit-dialogs", version.ref = "filekit" }
 
 exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "exposed" }
 exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "exposed" }

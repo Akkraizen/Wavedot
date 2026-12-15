@@ -1,60 +1,53 @@
-<p align="center"><img src="docs/assets/wavedot-icon.svg" width="128" alt="Wavedot logo"></p>
-
 # Wavedot
 
-Wavedot is a modular music player built with Kotlin Multiplatform. It plays local files, streams from online services through plugins, and keeps a single library of favorites across sources and devices.
+<img src="docs/assets/wavedot-icon.svg" width="104" alt="Wavedot">
 
-| Part | What it is |
-|---|---|
-| `client/` | The player for Android and desktop (JVM: Windows, Linux, macOS), with a Compose Multiplatform UI |
-| `server/` | Two independent backend services: **hub** (sync and future account features) and **updates** (app releases) |
-| `shared/` | Wire protocol shared by client and server (DTOs, routes, error format) |
+Wavedot is a modular music player. The `wavedot-riir` branch is a Rust experiment based on the client at `3c181e9`. It keeps the Wavedot visual identity and the plugin-first design. The Kotlin client, Hub and update services remain on `main`.
 
-## Status
+## Try it
 
-This is an early scaffold. The following already works and is covered by tests:
+Start in **Library**. Import a file, play it, tap the heart and add it to a playlist. Imported audio is copied into the app's music directory, up to 512 MiB per file. Use `Artist - Title.ext` for display metadata. Decoder support depends on the platform.
 
-- local playback on desktop: an FFmpeg decoder with a JavaSound output
-- local playback on Android: Media3/ExoPlayer
-- the play queue, with shuffle and repeat
-- aggregated search across all sources
-- favorites, stored in SQLite and mirrored to sources that support likes
-- local playlists, with a "Save to" sheet reachable from every track and from the player
-- the plugin system, with the built-in **Yandex Music** plugin (signed `get-file-info`, AES-CTR decryption on the fly, seekable streams)
-- free sources: **Audius** and **Internet radio** (Radio Browser) work without an account; **Subsonic** connects to your own Navidrome, Gonic, Airsonic or Ampache server
-- search across all sources, with a filter for each source
-- plugin UI extensions: plugins add screens, library sections, track actions, settings pages and accent colors
-- sync of favorites through the hub
-- update checks against the updates service
+Open **Settings** to enable or disable individual plugins. A plugin can add a section, a destination, search results, a track action, favorites or lyrics. The default distribution includes Audius, Internet radio, Yandex Music, Subsonic and LRCLIB. Network services can change and require live verification. Search terms go to the selected providers. A visible remote section can make requests automatically.
 
-See [TODO.md](TODO.md) for what is planned next.
+Yandex Music accepts an OAuth token. Subsonic accepts an HTTPS server URL, username and password. **Save & enable** checks the account and imports liked tracks into local favorites when supported. Removing a local heart and changing a remote like are separate actions. Secret settings stay in process memory until forgotten or the process exits. Re-enter them after a cold start. Other settings, library data and queue position are stored in `library.json`. Use **Forget** to clear plugin settings. It preserves saved tracks.
 
-## Requirements
+[Write a plugin or remove the entire bundle](docs/PLUGINS.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](TODO.md)
 
-- JDK 25. The Gradle toolchain resolver can provision it.
-- Android SDK with platform 37, for the Android app only.
-- Docker, for running the services locally.
+## Desktop
 
-## Common commands
+Use current stable Rust. On Linux install a C toolchain, pkg-config, GTK 3 and WebKitGTK 4.1 development packages, plus GStreamer codecs for your audio formats. Windows and macOS share the Wry entry point and still need platform testing.
 
-```bash
-./gradlew :client:app:desktop:run
-./gradlew :client:app:android:assembleDebug
-./gradlew jvmTest test
-./gradlew -Pwavedot.serverOnly=true :server:hub:app:installDist :server:updates:app:installDist
-docker compose -f deploy/docker-compose.yml up --build
+```sh
+cargo run --locked -p wavedot
 ```
 
-`-Pwavedot.serverOnly=true` drops the client modules and the Android targets. Use it for server builds on machines without an Android SDK; the Docker images are built this way.
+Data lives under the platform local data directory in `space.wavedot.riir`. On Linux this normally resolves to `~/.local/share/space.wavedot.riir`.
 
-## Documentation
+## Android
 
-- [Architecture](docs/ARCHITECTURE.md): modules, layers and data flow
-- [Plugins](docs/PLUGINS.md): how sources are added
-- [Server](docs/SERVER.md): the hub and updates services, configuration and deployment
-- [Protocol](docs/PROTOCOL.md): the client–server wire contract
-- [AGENTS.md](AGENTS.md): rules for contributors and coding agents
+The packaging script targets arm64 Android API 24+ from x86_64 Linux. Install a recent Android System WebView, JDK 17+, Android platform 36, Build Tools 36.0.0, NDK 27.0.12077973, OpenSSL and zip. The script uses `ANDROID_HOME` (default `~/Android/Sdk`) and `NDK_HOME` (default under the SDK).
 
-## License
+```sh
+rustup target add aarch64-linux-android
+./scripts/android.sh
+adb install -r dist/Wavedot-arm64.apk
+```
 
-Wavedot is free software, released under the [GNU General Public License v3.0](LICENSE). Third-party components keep their own licenses: FFmpeg (LGPL build) and jaudiotagger (LGPL-2.1) are linked dynamically and can be replaced; the other dependencies use Apache-2.0 or compatible licenses.
+This build uses application ID `space.wavedot.riir` and private app storage. The script generates a local signing key and password under `.signing/` on the first run. Keep both private and retain them to sign updates. Set `VERSION_CODE` when incrementing builds. The script verifies the signature and checks APK alignment.
+
+## Checks
+
+Run builds sequentially. Cargo uses two jobs by default. The extraction test uses Python 3.11+, Git and the Cargo cache populated by the workspace build. The DOM test uses Node.js and linkedom.
+
+```sh
+python3 scripts/check-architecture.py
+cargo fmt --all --check
+rustfmt --edition 2021 --check plugins/*/src/*.rs examples/*/src/*.rs
+cargo test --locked --workspace
+python3 scripts/test-extraction.py
+npm install --no-save --package-lock=false linkedom@0.18.13
+node scripts/test-ui.cjs
+```
+
+Licensed under [GPLv3](LICENSE).

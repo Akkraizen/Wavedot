@@ -1,0 +1,14 @@
+[package]
+name = "wavedot"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+wavedot-host.workspace = true
+wavedot-bundle.workspace = true
+tokio.workspace = true
+anyhow.workspace = true
+wry.workspace = true
+tao.workspace = true
+dirs.workspace = true

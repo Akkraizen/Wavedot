@@ -1,4 +1,6 @@
-# Protocol
+# Protocol reference
+
+This document describes the Kotlin services on `main`. The Rust client has no Hub or update transport yet.
 
 The client and the services exchange JSON defined in `shared/protocol-*` (Kotlin Multiplatform, kotlinx.serialization). Both sides compile against the same classes, so an incompatible change breaks the build instead of production.
 

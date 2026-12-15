@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = ["core/*", "client/host", "client/bundle", "client/desktop", "client/android"]
+default-members = ["client/desktop"]
+exclude = ["plugins", "examples"]
+
+[workspace.package]
+version = "0.1.0"
+license = "GPL-3.0-only"
+edition = "2021"
+
+[workspace.dependencies]
+wavedot-model = { version = "0.1.0", path = "core/model" }
+wavedot-plugin-api = { version = "0.1.0", path = "core/plugin-api" }
+wavedot-host = { path = "client/host" }
+wavedot-bundle = { path = "client/bundle" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls","json","stream"] }
+tokio = { version = "1", features = ["rt-multi-thread","macros","fs","time","io-util","net","sync"] }
+tokio-util = {version = "0.7", features = ["io"]}
+axum = "0.8"
+futures-util = "0.3"
+rand = "0.9"
+hex = "0.4"
+toml = "1"
+tower = {version = "0.5", features = ["util"]}
+tempfile = "3"
+jni = "0.21"
+wry = "0.57"
+tao = "0.37"
+dirs = "7"
+base64 = "0.22"
+sha2 = "0.10"
+hmac = "0.12"
+aes = "0.8"
+ctr = "0.9"
+md5 = "0.8"
+
+[patch.crates-io]
+wavedot-plugin-api = { path = "core/plugin-api" }
+
+[profile.release]
+strip = true

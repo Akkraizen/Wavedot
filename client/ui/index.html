@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <title>Wavedot</title>
+        <link rel="icon" href="mark.svg" />
+        <link rel="stylesheet" href="style.css" />
+        <script defer src="icons.js"></script>
+        <script defer src="player.js"></script>
+        <script defer src="app.js"></script>
+    </head>
+    <body>
+        <nav aria-label="Main"></nav>
+        <main></main>
+        <footer aria-label="Playback"></footer>
+        <dialog></dialog>
+        <output role="status" hidden></output>
+        <input
+            id="files"
+            type="file"
+            accept="audio/*,.opus,.flac,.m4a,.mp3,.ogg,.wav,.webm"
+            hidden
+            multiple
+        />
+        <audio preload="metadata"></audio>
+    </body>
+</html>

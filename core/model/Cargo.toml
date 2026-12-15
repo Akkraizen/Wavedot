@@ -1,0 +1,8 @@
+[package]
+name = "wavedot-model"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true

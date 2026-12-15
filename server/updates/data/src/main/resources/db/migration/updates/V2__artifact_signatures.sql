@@ -1,1 +1,0 @@
-ALTER TABLE artifacts ADD COLUMN signature VARCHAR(256);

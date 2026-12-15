@@ -1,0 +1,22 @@
+[package]
+name = "wavedot-host"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+wavedot-model.workspace = true
+wavedot-plugin-api.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+rand.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tower.workspace = true

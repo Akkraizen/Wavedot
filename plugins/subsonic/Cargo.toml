@@ -1,0 +1,8 @@
+[package]
+name = "plugin-subsonic"
+edition = "2021"
+version = "0.1.0"
+license = "GPL-3.0-only"
+
+[dependencies]
+wavedot-plugin-api = { version = "0.1", features = ["salted-md5"] }

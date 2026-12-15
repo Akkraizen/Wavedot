@@ -1,0 +1,16 @@
+[package]
+name = "wavedot-bundle"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+wavedot-plugin-api.workspace = true
+plugin-audius = { path = "../../plugins/audius" }
+plugin-radio = { path = "../../plugins/radio" }
+plugin-yandex-music = { path = "../../plugins/yandex-music" }
+plugin-subsonic = { path = "../../plugins/subsonic" }
+plugin-lrclib = { path = "../../plugins/lrclib" }
+
+[build-dependencies]
+toml.workspace = true

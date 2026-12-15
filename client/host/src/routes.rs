@@ -1,0 +1,210 @@
+use super::*;
+use axum::{
+    body::Body,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+
+pub(super) async fn asset(axum::extract::Path(file): axum::extract::Path<String>) -> Response {
+    let (mime, bytes): (&str, &[u8]) = match file.as_str() {
+        "index.html" => (
+            "text/html; charset=utf-8",
+            include_bytes!("../../ui/index.html"),
+        ),
+        "style.css" => ("text/css", include_bytes!("../../ui/style.css")),
+        "app.js" => ("text/javascript", include_bytes!("../../ui/app.js")),
+        "icons.js" => ("text/javascript", include_bytes!("../../ui/icons.js")),
+        "player.js" => ("text/javascript", include_bytes!("../../ui/player.js")),
+        "mark.svg" => (
+            "image/svg+xml",
+            include_bytes!("../../../docs/assets/wavedot-icon.svg"),
+        ),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    ([
+        ("content-type",mime),
+        ("cache-control","no-store"),
+        ("referrer-policy","no-referrer"),
+        ("content-security-policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
+    ],bytes).into_response()
+}
+
+pub(super) async fn state(State(host): State<Host>) -> Api {
+    let plugins: Vec<_> = host
+        .registry
+        .lock()
+        .await
+        .values()
+        .map(Entry::view)
+        .collect();
+    let device = device::list(&host.music)
+        .await
+        .map_err(|_| bad("Cannot scan music folder"))?;
+    Ok(Json(
+        json!({"library":host.state.lock().await.library,"plugins":plugins,"device":device}),
+    ))
+}
+
+pub(super) async fn change(State(host): State<Host>, Json(mut change): Json<Change>) -> Api {
+    let clean = |track: &mut Track| {
+        if track
+            .cover
+            .as_deref()
+            .is_some_and(|url| !registry::public_art(url))
+        {
+            track.cover = None;
+        }
+    };
+    match &mut change {
+        Change::Play { tracks, .. } | Change::Import { tracks } => {
+            tracks.iter_mut().for_each(clean)
+        }
+        Change::Add { track, .. } | Change::Favorite { track } | Change::Enqueue { track } => {
+            clean(track)
+        }
+        _ => {}
+    }
+    let mut state = host.state.lock().await;
+    let mut updated = state.clone();
+    let play = updated
+        .library
+        .change(change, |n| rand::random_range(0..n))
+        .map_err(bad)?;
+    updated.save(&host.root).await?;
+    *state = updated;
+    Ok(Json(json!({"library":state.library,"play":play})))
+}
+
+#[derive(Deserialize)]
+pub(super) struct Settings {
+    source: String,
+    enabled: bool,
+    #[serde(default)]
+    values: BTreeMap<String, String>,
+    #[serde(default)]
+    forget: bool,
+}
+
+pub(super) async fn configure(State(host): State<Host>, Json(p): Json<Settings>) -> Api {
+    let _guard = host.configuring.lock().await;
+    let mut entry = host
+        .registry
+        .lock()
+        .await
+        .get(&p.source)
+        .cloned()
+        .ok_or(bad("Unknown plugin"))?;
+    entry.enabled = p.enabled;
+    entry.revision += 1;
+    if p.forget {
+        entry.ctx.settings.clear();
+    }
+    for (key, value) in p.values {
+        let field = entry
+            .manifest
+            .fields
+            .iter()
+            .find(|f| f.key == key)
+            .ok_or(bad("Unknown setting"))?;
+        if !field.choices.is_empty() && !field.choices.contains(&value.as_str()) {
+            return Err(bad("Invalid choice"));
+        }
+        if !value.is_empty() || !field.secret {
+            entry.ctx.settings.insert(key, value);
+        }
+    }
+    entry.reload().await;
+    let mut state = host.state.lock().await;
+    let mut next = state.clone();
+    next.preferences.insert(
+        p.source.clone(),
+        store::Preference {
+            enabled: p.enabled,
+            values: entry.public_settings(),
+        },
+    );
+    next.save(&host.root).await?;
+    *state = next;
+    drop(state);
+    let response = entry.view();
+    let mut registry = host.registry.lock().await;
+    registry.insert(p.source.clone(), entry);
+    host.tickets
+        .lock()
+        .await
+        .retain(|(_, t)| t.source != p.source);
+    Ok(Json(response))
+}
+
+#[derive(Deserialize)]
+pub(super) struct List {
+    source: String,
+    kind: String,
+    term: Option<String>,
+    track: Option<Track>,
+    cursor: Option<String>,
+}
+
+pub(super) async fn list(State(host): State<Host>, Json(p): Json<List>) -> Api {
+    use wavedot_plugin_api::Query::*;
+    let entry = host.entry(&p.source).await?;
+    let query = match p.kind.as_str() {
+        "search" => Search(p.term.as_deref().ok_or(bad("Missing query"))?),
+        "section" => Section,
+        "likes" => Likes,
+        "action" => Action(p.track.as_ref().ok_or(bad("Missing track"))?),
+        _ => return Err(bad("Unknown list")),
+    };
+    let page = entry
+        .list(query, p.cursor.as_deref())
+        .await
+        .map_err(|_| bad("Source could not load tracks"))?;
+    Ok(Json(json!({"tracks":page.tracks,"next":page.next})))
+}
+
+pub(super) async fn lyrics(State(host): State<Host>, Json(track): Json<Track>) -> Api {
+    let mut providers: Vec<_> = host
+        .registry
+        .lock()
+        .await
+        .values()
+        .filter(|e| e.ready() && e.manifest.lyrics)
+        .cloned()
+        .collect();
+    providers.sort_by_key(|e| e.manifest.id != track.id.source);
+    for e in providers {
+        if let Ok(Some(text)) = e.plugin.lyrics(&e.ctx, &track).await {
+            return Ok(Json(json!({"text":text,"provider":e.manifest.name})));
+        }
+    }
+    Ok(Json(json!({})))
+}
+
+#[derive(Deserialize)]
+pub(super) struct Mirror {
+    id: MediaId,
+    liked: bool,
+}
+
+pub(super) async fn mirror(State(host): State<Host>, Json(p): Json<Mirror>) -> Api {
+    let e = host.entry(&p.id.source).await?;
+    if !e.manifest.likes {
+        return Err(bad("Likes unavailable"));
+    }
+    e.plugin
+        .like(&e.ctx, &p.id.key, p.liked)
+        .await
+        .map_err(|_| bad("Could not sync this favorite"))?;
+    Ok(Json(json!({})))
+}
+
+pub(super) async fn files(
+    State(host): State<Host>,
+    Query(query): Query<BTreeMap<String, String>>,
+    body: Body,
+) -> Api {
+    device::upload(&host.music, query.get("name").ok_or(bad("No name"))?, body)
+        .await
+        .map_err(|_| bad("Unsupported, empty or duplicate file"))?;
+    Ok(Json(json!({})))
+}

@@ -18,6 +18,8 @@ tokio-util.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 rand.workspace = true
+lofty.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 wat.workspace = true

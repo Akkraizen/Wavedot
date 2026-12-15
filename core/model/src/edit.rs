@@ -26,7 +26,16 @@ impl Artwork {
 }
 
 pub fn local_artwork(path: &str) -> bool {
-    path.strip_prefix("artwork/")
+    stored_image(path, "artwork")
+}
+
+pub fn local_cover(path: &str) -> bool {
+    stored_image(path, "covers")
+}
+
+fn stored_image(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .and_then(|rest| rest.strip_prefix('/'))
         .and_then(|name| name.rsplit_once('.'))
         .is_some_and(|(stem, extension)| {
             stem.len() == 40
@@ -106,6 +115,8 @@ mod tests {
         assert!(!local_artwork(&name.replace("a1", "A1")));
         assert!(!local_artwork("artwork/../library.json"));
         assert!(!local_artwork("https://example.test/a.png"));
+        assert!(!local_artwork(&name.replace("artwork", "covers")));
+        assert!(local_cover(&name.replace("artwork", "covers")));
         assert_eq!(
             Artwork::Use("artwork/x.png".into()).apply(None),
             Err("Invalid artwork")

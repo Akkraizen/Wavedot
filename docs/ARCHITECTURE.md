@@ -14,7 +14,7 @@
 
 The shell supplies the data directory and plugin factories to the host. The host binds a random loopback port and serves the embedded interface under an unpredictable per-process path. No external web server or front-end build is needed. Navigation stays on that page.
 
-The UI sends commands to the Rust model. The host persists the updated snapshot before returning it. Library references contain a stable source ID and a provider key. Removing the source leaves these references intact. The built-in device source handles imported files even in a build with zero plugins.
+The UI sends commands to the Rust model. The host persists the updated snapshot before returning it. Library references contain a stable source ID and a provider key. Removing the source leaves these references intact. The built-in device source handles imported files even in a build with zero plugins. It reads tags with Lofty and keeps an in-memory index keyed by file name, size and modification time, so an unchanged file is read once per process. Embedded covers are stored in `covers/` under a name derived from their content, so an album's tracks share one file.
 
 The host loads each plugin with its own settings, checks capabilities and stamps returned tracks with its ID. Playback resolves a key to a stream on demand. The decoder sees a local ticket. Signed URLs, request headers and optional byte transforms live on the host. Reconfiguring a source invalidates its tickets and pending resolutions. A maximum of eight tickets are retained for media range requests.
 

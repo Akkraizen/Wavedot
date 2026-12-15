@@ -35,8 +35,13 @@ pub(crate) async fn import(dir: &Path, body: Body) -> Result<String> {
     Ok(format!("artwork/{name}"))
 }
 
-pub(crate) async fn read(dir: &Path, name: &str) -> Option<(Vec<u8>, &'static str)> {
-    if !local_artwork(&format!("artwork/{name}")) {
+pub(crate) async fn read(
+    dir: &Path,
+    name: &str,
+    allowed: fn(&str) -> bool,
+) -> Option<(Vec<u8>, &'static str)> {
+    let folder = dir.file_name()?.to_str()?;
+    if !allowed(&format!("{folder}/{name}")) {
         return None;
     }
     let bytes = fs::read(dir.join(name)).await.ok()?;

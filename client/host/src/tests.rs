@@ -924,3 +924,91 @@ async fn discovery_skips_saved_pages_and_stops_when_exhausted() {
         .await;
     }
 }
+
+fn wav(seconds: u32) -> Vec<u8> {
+    let samples = 8000 * seconds;
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend((36 + samples).to_le_bytes());
+    bytes.extend(b"WAVEfmt ");
+    bytes.extend(16u32.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(8000u32.to_le_bytes());
+    bytes.extend(8000u32.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(8u16.to_le_bytes());
+    bytes.extend(b"data");
+    bytes.extend(samples.to_le_bytes());
+    bytes.extend(std::iter::repeat_n(128u8, samples as usize));
+    bytes
+}
+
+fn tagged_wav(dir: &std::path::Path) -> Vec<u8> {
+    use lofty::{
+        config::WriteOptions,
+        picture::{MimeType, Picture, PictureType},
+        tag::{Accessor, Tag, TagExt, TagType},
+    };
+    let path = dir.join("source.wav");
+    std::fs::write(&path, wav(2)).unwrap();
+    let mut tag = Tag::new(TagType::Id3v2);
+    tag.set_title("  Tagged   Title ".into());
+    tag.set_artist("Singer".into());
+    tag.set_album("Record".into());
+    tag.push_picture(Picture::new_unchecked(
+        PictureType::CoverFront,
+        Some(MimeType::Png),
+        None,
+        png(7),
+    ));
+    tag.save_to_path(&path, WriteOptions::default()).unwrap();
+    std::fs::read(path).unwrap()
+}
+
+#[tokio::test]
+async fn device_tracks_use_tags_duration_and_embedded_covers() {
+    let root = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let app = router(root.path().into(), vec![], "session").await.unwrap();
+    for (name, bytes) in [
+        ("Ignored%20-%20Name.wav", tagged_wav(scratch.path())),
+        ("Band%20-%20Plain.wav", wav(1)),
+    ] {
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &format!("/session/files?name={name}"),
+            Body::from(bytes),
+            None,
+        )
+        .await;
+        assert_eq!(status, 200);
+    }
+    let device = api(&app, "state", Value::Null).await["device"].clone();
+    let plain = &device[0];
+    assert_eq!(
+        (&plain["title"], &plain["artist"], &plain["duration"]),
+        (&json!("Plain"), &json!("Band"), &json!(1))
+    );
+    assert!(plain["cover"].is_null());
+    let tagged = &device[1];
+    assert_eq!(tagged["key"], "Ignored - Name.wav");
+    assert_eq!(tagged["title"], "Tagged Title");
+    assert_eq!(tagged["artist"], "Singer");
+    assert_eq!(tagged["album"], "Record");
+    assert_eq!(tagged["duration"], 2);
+    let cover = tagged["cover"].as_str().unwrap();
+    assert!(wavedot_model::local_cover(cover));
+    let (status, served) = call(
+        &app,
+        Method::GET,
+        &format!("/session/{cover}"),
+        Body::empty(),
+        None,
+    )
+    .await;
+    assert_eq!((status, served), (StatusCode::OK, png(7)));
+    let favorite = api(&app, "change", json!({"op":"favorite","track":tagged})).await;
+    assert_eq!(favorite["library"]["favorites"][0]["cover"], cover);
+    assert_eq!(api(&app, "state", Value::Null).await["device"], device);
+}

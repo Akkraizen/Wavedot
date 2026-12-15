@@ -6,7 +6,7 @@ Wavedot is a modular music player. The `wavedot-riir` branch is a Rust experimen
 
 ## Try it
 
-Start in **Library**. Import a file, play it, tap the heart and add it to a playlist. Imported audio is copied into the app's music directory, up to 512 MiB per file. Use `Artist - Title.ext` for display metadata. Decoder support depends on the platform.
+Start in **Library**. Import a file, play it, tap the heart and add it to a playlist. Imported audio is copied into the app's music directory, up to 512 MiB per file. Title, artists, album, duration and the embedded cover come from the file's tags. Files without tags fall back to the `Artist - Title.ext` name. Decoder support depends on the platform.
 
 Open **Sources** from Library or Settings. The search field stays visible while you scroll. Filter by enabled, disabled or installed plugins, select a name for settings, use the arrow to open a catalog or station, or flip the switch next to a plugin to enable or disable it. The choice survives a restart. Tap the plugin name to configure it. An enabled plugin can still need account setup. A plugin can add a section, a destination, search results, a track action, favorites or lyrics. The default distribution includes Wavedot Wave, Audius, Internet radio, Yandex Music, Subsonic and LRCLIB. Network services can change and require live verification. Search terms go to the selected providers. All-source searches query four services at a time. Choose **Search more sources** to include the next group. A visible remote section can make requests automatically.
 

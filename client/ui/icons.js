@@ -40,6 +40,12 @@ const paths = {
     muted: 'M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6',
     snow: 'M12 1v22M9 4l3 3 3-3M9 20l3-3 3 3M2.5 6.5l19 11M3.5 11l4-1-1-4M20.5 13l-4 1 1 4M2.5 17.5l19-11M3.5 13l4 1-1 4M20.5 11l-4-1 1-4',
     trash: 'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7',
+    edit: 'M4 20h4L19 9l-4-4L4 16Zm9-13 4 4',
+    image: 'M4 4h16v16H4ZM4 16l5-5 4 4 3-3 4 4M15 9h.01',
+    paste: 'M9 3h6v3H9ZM7 4.5H5V21h14V4.5h-2',
+    up: 'M12 19V5m-6 6 6-6 6 6',
+    down: 'M12 5v14m-6-6 6 6 6-6',
+    undo: 'M9 4 4 9l5 5M4 9h10a5.5 5.5 0 0 1 0 11h-3',
 };
 function icon(name, filled = false) {
     const solid = filled || ['play', 'pause', 'next', 'previous'].includes(name);

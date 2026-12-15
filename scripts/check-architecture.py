@@ -1,5 +1,5 @@
-from pathlib import Path
 import tomllib
+from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 boundaries = {
@@ -35,7 +35,9 @@ for directory, allowed in boundaries.items():
 
 for folder in ("plugins", "examples"):
     for path in (root / folder).glob("*/Cargo.toml"):
-        check(set(dependencies(path)) == {("wavedot-plugin-api", "wavedot-plugin-api")},
-              f"{path} must depend only on the SDK")
+        check(
+            set(dependencies(path)) == {("wavedot-plugin-api", "wavedot-plugin-api")},
+            f"{path} must depend only on the SDK",
+        )
 
 print("Architecture checks passed")

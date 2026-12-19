@@ -1,0 +1,9 @@
+<resources>
+    <string name="startup_failed">Не удалось запустить Wavedot.</string>
+    <string name="copy_link">Скопируйте ссылку в браузер</string>
+    <string name="music">Музыка</string>
+    <string name="previous">Предыдущий трек</string>
+    <string name="next">Следующий трек</string>
+    <string name="play">Слушать</string>
+    <string name="pause">Пауза</string>
+</resources>

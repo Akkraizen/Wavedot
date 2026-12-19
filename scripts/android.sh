@@ -18,10 +18,10 @@ apk="$PWD/dist/Wavedot-arm64.apk"
 cargo build --locked -p wavedot-android --release --target aarch64-linux-android
 cp "$CARGO_TARGET_DIR/aarch64-linux-android/release/libwavedot_android.so" "$work/lib/arm64-v8a/"
 aapt2 compile --dir client/android/res -o "$work/res.zip"
-aapt2 link -I "$sdk" --manifest client/android/AndroidManifest.xml --min-sdk-version 24 \
+aapt2 link -I "$sdk" --java "$work/r" --manifest client/android/AndroidManifest.xml --min-sdk-version 24 \
   --target-sdk-version 36 --version-code "${VERSION_CODE:-1}" --version-name 0.1.0 \
   -o "$work/base.apk" "$work/res.zip"
-javac --release 8 -encoding UTF-8 -cp "$sdk" -d "$work/classes" client/android/java/*.java
+javac --release 8 -encoding UTF-8 -cp "$sdk" -d "$work/classes" client/android/java/*.java "$work/r/space/wavedot/riir/R.java"
 jar cf "$work/classes.jar" -C "$work/classes" .
 d8 --release --min-api 24 --lib "$sdk" --output "$work" "$work/classes.jar"
 (cd "$work"; zip -q -0 base.apk classes.dex lib/arm64-v8a/libwavedot_android.so)

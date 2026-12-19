@@ -12,6 +12,16 @@ public final class MainActivity extends Activity {
     static { System.loadLibrary("wavedot_android"); }
     private static native String startServer(String root);
     private String base;
+    private static volatile String locale;
+
+    static String label(Context context, int id) {
+        String lang = locale;
+        if (lang == null) return context.getString(id);
+        android.content.res.Configuration config = new android.content.res.Configuration(context.getResources().getConfiguration());
+        config.setLocale(java.util.Locale.forLanguageTag(lang));
+        return context.createConfigurationContext(config).getString(id);
+    }
+
     private WebView web;
     private ValueCallback<Uri[]> picker;
 
@@ -28,7 +38,7 @@ public final class MainActivity extends Activity {
     private void open(String url) {
         if (url == null) {
             TextView message = new TextView(this);
-            message.setText("Wavedot could not start.");
+            message.setText(label(this, R.string.startup_failed));
             message.setGravity(Gravity.CENTER);
             setContentView(message);
             return;
@@ -57,7 +67,14 @@ public final class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !request.getUrl().toString().equals(url + "index.html");
+                Uri target = request.getUrl();
+                if (request.isForMainFrame() && request.hasGesture() && "https".equals(target.getScheme())) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, target).addCategory(Intent.CATEGORY_BROWSABLE)); }
+                    catch (ActivityNotFoundException | SecurityException ignored) {
+                        Toast.makeText(MainActivity.this, label(MainActivity.this, R.string.copy_link), Toast.LENGTH_SHORT).show();
+                    }
+                }
+                return !target.toString().equals(url + "index.html");
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -65,9 +82,10 @@ public final class MainActivity extends Activity {
                                                        FileChooserParams params) {
                 cancelPicker();
                 picker = result;
+                boolean music = params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
                 Intent select = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
-                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType(music ? "audio/*" : "*/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, music);
                 try { startActivityForResult(select, 1); }
                 catch (ActivityNotFoundException ignored) { cancelPicker(); }
                 return true;
@@ -117,6 +135,23 @@ public final class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void language(String code) {
+            if ("en".equals(code) || "ru".equals(code)) locale = code;
+        }
+
+        @JavascriptInterface public boolean canAnalyze() {
+            return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        }
+
+        @JavascriptInterface public void requestAnalysis() {
+            runOnUiThread(() -> requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 2));
+        }
+
+        @JavascriptInterface public void analyze(boolean enabled) {
+            runOnUiThread(() -> PlaybackColors.enable(enabled));
+        }
+
         @JavascriptInterface public void begin(int generation, String title, String artists) {
             send(new Intent("begin").putExtra("title", title).putExtra("artist", artists), generation);
         }
@@ -132,9 +167,27 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface public void control(int generation, String action, float value) {
             if ("play".equals(action) || "pause".equals(action) || "clear".equals(action)
-                    || "seek".equals(action) || "volume".equals(action))
+                    || "sleep".equals(action) || "seek".equals(action) || "volume".equals(action))
                 send(new Intent(action).putExtra("value", value), generation);
         }
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == 2 && web != null && !isDestroyed()) {
+            boolean granted = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            web.evaluateJavascript("window.analysisPermission?.(" + granted + ")", null);
+        }
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        PlaybackColors.visible(true);
+    }
+
+    @Override protected void onStop() {
+        PlaybackColors.visible(false);
+        super.onStop();
     }
 
     private void goBack() {
@@ -146,6 +199,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed() { goBack(); }
     @Override protected void onDestroy() {
         cancelPicker();
+        PlaybackColors.enable(false);
         if (web != null) {
             ((ViewGroup) web.getParent()).removeView(web);
             web.destroy();

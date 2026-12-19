@@ -53,7 +53,7 @@ public final class PlaybackService extends Service {
         else registerReceiver(unplugged, filter);
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel(CHANNEL, "Music", NotificationManager.IMPORTANCE_LOW));
+                new NotificationChannel(CHANNEL, MainActivity.label(this, R.string.music), NotificationManager.IMPORTANCE_LOW));
         }
         session = new MediaSession(this, "Wavedot");
         session.setCallback(new MediaSession.Callback() {
@@ -86,6 +86,11 @@ public final class PlaybackService extends Service {
         }
     };
 
+    private final Runnable sleep = () -> {
+        pause(false);
+        emit("sleep");
+    };
+
     private final Runnable timeout = () -> {
         if (requested) failed();
         else idle();
@@ -104,6 +109,7 @@ public final class PlaybackService extends Service {
     }
 
     private void releaseMedia() {
+        PlaybackColors.track(0, 0);
         handler.removeCallbacks(progress);
         ready = playing = interrupted = false;
         if (media != null) media.release();
@@ -142,6 +148,7 @@ public final class PlaybackService extends Service {
         media.setOnCompletionListener(p -> {
             if (p != media) return;
             handler.removeCallbacks(progress);
+            PlaybackColors.track(0, 0);
             playing = requested = false;
             position = duration;
             buffering();
@@ -177,6 +184,7 @@ public final class PlaybackService extends Service {
             releaseTransition();
             notifyState(PlaybackState.STATE_PLAYING);
             emit("playing");
+            PlaybackColors.track(generation, media.getAudioSessionId());
             progress.run();
         } catch (IllegalStateException | SecurityException e) {
             failed();
@@ -187,6 +195,7 @@ public final class PlaybackService extends Service {
         interrupted = transientLoss;
         requested = false;
         if (playing) {
+            PlaybackColors.track(0, 0);
             media.pause();
             position = media.getCurrentPosition();
             playing = false;
@@ -224,6 +233,10 @@ public final class PlaybackService extends Service {
                 case "play": play(); break;
                 case "pause": pause(false); break;
                 case "seek": seek((int) value); break;
+                case "sleep":
+                    handler.removeCallbacks(sleep);
+                    if (value > 0) handler.postDelayed(sleep, (long) value);
+                    break;
                 case "volume":
                     volume = value;
                     if (ready) media.setVolume(volume, volume);
@@ -265,16 +278,17 @@ public final class PlaybackService extends Service {
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken())
                 .setShowActionsInCompactView(0, 1, 2))
-            .addAction(button("prev", android.R.drawable.ic_media_previous, "Previous"))
+            .addAction(button("prev", android.R.drawable.ic_media_previous, MainActivity.label(this, R.string.previous)))
             .addAction(button("toggle", requested ? android.R.drawable.ic_media_pause
-                : android.R.drawable.ic_media_play, requested ? "Pause" : "Play"))
-            .addAction(button("next", android.R.drawable.ic_media_next, "Next")).build();
+                : android.R.drawable.ic_media_play, MainActivity.label(this, requested ? R.string.pause : R.string.play)))
+            .addAction(button("next", android.R.drawable.ic_media_next, MainActivity.label(this, R.string.next))).build();
         if (state == PlaybackState.STATE_PAUSED)
             getSystemService(NotificationManager.class).notify(1, notification);
         else startForeground(1, notification);
     }
 
     @Override public void onDestroy() {
+        handler.removeCallbacks(sleep);
         releaseMedia();
         releaseTransition();
         if (focused) manager.abandonAudioFocus(focus);

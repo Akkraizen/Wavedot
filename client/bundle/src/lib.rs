@@ -28,6 +28,20 @@ mod tests {
                 assert!(!f.secret || f.choices.is_empty());
             }
         }
+        let manifest = include_str!("../Cargo.toml")
+            .parse::<toml::Table>()
+            .unwrap();
+        let declared = manifest["dependencies"]
+            .as_table()
+            .unwrap()
+            .keys()
+            .filter(|key| key.starts_with("plugin-"))
+            .count();
+        assert_eq!(
+            ids.len(),
+            declared,
+            "Plugin registry differs from Cargo.toml"
+        );
         if let Ok(expected) = std::env::var("WAVEDOT_EXPECT_PLUGINS") {
             assert_eq!(ids.into_iter().collect::<Vec<_>>().join(","), expected);
         }

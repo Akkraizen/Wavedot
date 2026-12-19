@@ -9,9 +9,17 @@ pub fn plugin() -> Box<dyn Plugin> {
 
 #[async_trait]
 impl Plugin for Audius {
+    fn locales(&self) -> &'static [(&'static str, &'static str)] {
+        &[
+            ("en", include_str!("locales/en.json")),
+            ("ru", include_str!("locales/ru.json")),
+        ]
+    }
+
     fn manifest(&self) -> Manifest {
         Manifest {
             description: "Independent music, no account required",
+            discovery: true,
             search: true,
             section: Some("Trending on Audius"),
             action: Some("More from this artist"),
@@ -40,7 +48,7 @@ impl Plugin for Audius {
         let result = request(req).await?;
         let mut page = Page::new(
             rows(&result["data"])
-                .filter(|v| v["is_streamable"] != false)
+                .filter(|v| v["is_streamable"] != false && v["is_stream_gated"] != true)
                 .map(|v| {
                     let mut t =
                         Track::new(text(v, "id"), text(v, "title"), text(&v["user"], "name"));

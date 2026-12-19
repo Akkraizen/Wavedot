@@ -1,6 +1,7 @@
 use std::{env, fs, path::PathBuf};
 fn main() {
     println!("cargo:rerun-if-changed=Cargo.toml");
+    println!("cargo:rerun-if-env-changed=WAVEDOT_EXPECT_PLUGINS");
     let file = fs::read_to_string("Cargo.toml").unwrap();
     let manifest = file.parse::<toml::Table>().unwrap();
     let mut names: Vec<_> = manifest["dependencies"]

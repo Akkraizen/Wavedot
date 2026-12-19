@@ -1,0 +1,8 @@
+{
+    "name": "Wavedot Wave",
+    "station": "Wavedot Wave",
+    "description": "Discover music outside your library, with new artists first. Both modes skip favorites and recent tracks.",
+    "field.pool": "Wave mode",
+    "choice.pool.local": "Unheard in my library",
+    "choice.pool.discover": "Discovery"
+}

@@ -6,6 +6,7 @@ edition.workspace = true
 
 [dependencies]
 wavedot-plugin-api.workspace = true
+plugin-wave = { path = "../../plugins/wave" }
 plugin-audius = { path = "../../plugins/audius" }
 plugin-radio = { path = "../../plugins/radio" }
 plugin-yandex-music = { path = "../../plugins/yandex-music" }
@@ -13,4 +14,7 @@ plugin-subsonic = { path = "../../plugins/subsonic" }
 plugin-lrclib = { path = "../../plugins/lrclib" }
 
 [build-dependencies]
+toml.workspace = true
+
+[dev-dependencies]
 toml.workspace = true

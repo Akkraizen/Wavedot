@@ -7,8 +7,9 @@
 | `plugins/*` | Independent Rust libraries. Each owns its protocol, parsing and settings. |
 | `client/bundle` | Build-time composition. Cargo dependencies select the plugin factories. |
 | `client/host` | Registry, configuration, local files, persistence, HTTP API and audio proxy |
+| `client/host/src/modules` | WebAssembly validation, metered execution, approved HTTPS hosts, installation and restoration |
 | `client/ui` | Shared HTML, CSS and JavaScript. Material 3 Expressive styling, touch feedback, reduced motion, navigation rail and compact navigation |
-| `client/desktop` | Rust, Tao and Wry. The system WebView decodes audio. |
+| `client/desktop` | Tao manages the window and tray events. The Wry WebView decodes audio and supplies localized tray labels. |
 | `client/android` | Rust JNI entry point and Java bindings for WebView, file picker, media session and foreground playback service |
 
 The shell supplies the data directory and plugin factories to the host. The host binds a random loopback port and serves the embedded interface under an unpredictable per-process path. No external web server or front-end build is needed. Navigation stays on that page.
@@ -18,5 +19,7 @@ The UI sends commands to the Rust model. The host persists the updated snapshot 
 The host loads each plugin with its own settings, checks capabilities and stamps returned tracks with its ID. Playback resolves a key to a stream on demand. The decoder sees a local ticket. Signed URLs, request headers and optional byte transforms live on the host. Reconfiguring a source invalidates its tickets and pending resolutions. A maximum of eight tickets are retained for media range requests.
 
 Android sends playback events with a generation number so delayed events from an old track can be ignored. The media service handles audio focus, wake locks and transport controls. Advancing the queue currently needs the WebView. Swiping the app away stops playback.
+
+The station host keeps provider sessions in memory. A cross-source mix delegates ranking to a plugin using the SDK's MixInput and MediaId contract. The local snapshot stores recent recommendations and catalog cursors separately from listening counts and the queue. History controls apply to both kinds of station. Cloud ranking or remote persistence would require an explicit data sharing policy and a backend. Neither is enabled.
 
 The legacy Hub and update protocols are documented for future interoperability. This client uses a separate data directory and has no automatic migration or cloud sync.

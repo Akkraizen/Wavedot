@@ -2,18 +2,20 @@
 
 ## HIGH - P1/3
 
-- Verify real service responses, sign-in, long libraries and ranged playback using test accounts and recorded fixtures.
-- Test screen-off transitions, headset controls, file selection and activity recreation on Android hardware. Move queue advancement out of the WebView.
-- Add a permission model, a sandboxed runtime and verified distribution before allowing installation of third-party plugins at runtime.
+- Verify real service responses, sign-in, personalized station playback and feedback, long libraries and ranged playback using test accounts and recorded fixtures.
+- Verify beat mode, permission denial and audio effect availability on Android devices. Test screen-off transitions, headset controls, file selection and activity recreation on Android hardware. Move queue advancement out of the WebView.
+- Add publisher signatures, verified distribution and permission change summaries for WebAssembly source updates.
 - Add system credential storage for opt-in session restoration.
 
 ## MEDIUM - P2/3
 
 - Publish a versioned SDK and a standalone plugin test harness.
-- Verify desktop playback and packaging on Windows and macOS.
+- Verify desktop playback, volume, mute, tray controls and packaging on Windows and macOS.
 - Restore Hub sync, signed updates and opt-in migration from the Kotlin client.
-- Index local tags and artwork, and virtualize large lists.
+- Evaluate discovery relevance, artist identity and alternate versions across catalogs. Design an opt-in cloud adapter once a service is available.
+- Index local tags and artwork, and virtualize large track grids and lists.
 
 ## LOW - P3/3
 
+- Validate the Crowdin mapping with an export when a project is available.
 - Add more theme and accessibility regression checks across window sizes.

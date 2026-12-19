@@ -1,3 +1,5 @@
+mod login;
+mod wave;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ctr::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
 use hmac::{Hmac, Mac};
@@ -47,6 +49,11 @@ fn track(v: &Value) -> Track {
         .collect::<Vec<_>>()
         .join(", ");
     let mut t = Track::new(id(&v["id"]), text(v, "title"), artist);
+    t.artists = rows(&v["artists"])
+        .map(|a| text(a, "name").trim())
+        .filter(|name| !name.is_empty())
+        .map(String::from)
+        .collect();
     t.duration = v["durationMs"].as_u64().map(|n| n / 1000);
     t.cover = v["coverUri"]
         .as_str()
@@ -70,18 +77,44 @@ fn decrypt(key: &[u8], offset: u64, bytes: &mut [u8]) -> Result<()> {
 
 #[async_trait]
 impl Plugin for Music {
+    fn locales(&self) -> &'static [(&'static str, &'static str)] {
+        &[
+            ("en", include_str!("locales/en.json")),
+            ("ru", include_str!("locales/ru.json")),
+        ]
+    }
+
     fn manifest(&self) -> Manifest {
         Manifest {
             description: "Search your catalog and sync liked tracks",
+            device_login: login::capability(),
             search: true,
             likes: true,
+            station: Some("Моя волна"),
             fields: vec![
                 Field::new("token", "OAuth token").secret(),
                 Field::new("quality", "Quality").choices(&["nq", "lq", "lossless"]),
+                Field::new("mood", "Mood")
+                    .choices(&["Any", "Happy", "Energetic", "Calm", "Sad"])
+                    .tuning(),
+                Field::new("diversity", "Selection")
+                    .choices(&["All", "Favorites", "Popular", "Discover"])
+                    .tuning(),
+                Field::new("language", "Language")
+                    .choices(&["Any", "Russian", "Non-Russian", "Instrumental"])
+                    .tuning(),
             ],
             accent: Some("#e7a500"),
             ..Manifest::new("yandex-music", "Yandex Music", env!("CARGO_PKG_VERSION"))
         }
+    }
+
+    async fn start_login(&self, ctx: &Context, device_id: &str) -> Result<DeviceCode> {
+        login::start(ctx, device_id).await
+    }
+
+    async fn poll_login(&self, ctx: &Context, code: &str) -> Result<LoginResult> {
+        login::poll(ctx, code).await
     }
 
     async fn load(&self, ctx: &Context) -> Result<()> {
@@ -137,6 +170,10 @@ impl Plugin for Music {
         )
         .await?;
         Ok(())
+    }
+
+    fn station(&self, recent: &[Track]) -> Result<Box<dyn Station>> {
+        Ok(Box::new(wave::Wave::new(recent)))
     }
 
     async fn resolve(&self, ctx: &Context, key: &str) -> Result<Stream> {

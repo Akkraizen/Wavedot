@@ -5,4 +5,4 @@ version = "0.1.0"
 license = "GPL-3.0-only"
 
 [dependencies]
-wavedot-plugin-api = { version = "0.1", features = ["crypto"] }
+wavedot-plugin-api = { version = "0.1", features = ["crypto", "time"] }

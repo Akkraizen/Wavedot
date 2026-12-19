@@ -18,6 +18,7 @@ pub(crate) enum Audio {
 pub(crate) struct Ticket {
     pub source: String,
     pub audio: Audio,
+    client: reqwest::Client,
 }
 
 pub(crate) async fn resolve(State(host): State<Host>, Json(id): Json<MediaId>) -> Api {
@@ -45,12 +46,24 @@ pub(crate) async fn resolve(State(host): State<Host>, Json(id): Json<MediaId>) -
             return Err(bad("Source settings changed"));
         }
     }
+    let client = registry
+        .get(&source)
+        .filter(|e| e.installed.is_some())
+        .map(|e| e.ctx.http.clone())
+        .unwrap_or_else(|| host.audio.clone());
     let ticket = nonce();
     let mut tickets = host.tickets.lock().await;
     if tickets.len() >= 8 {
         tickets.pop_front();
     }
-    tickets.push_back((ticket.clone(), Arc::new(Ticket { source, audio })));
+    tickets.push_back((
+        ticket.clone(),
+        Arc::new(Ticket {
+            source,
+            audio,
+            client,
+        }),
+    ));
     Ok(Json(json!({"stream":format!("media/{ticket}")})))
 }
 
@@ -126,8 +139,8 @@ async fn read(host: &Host, ticket: Arc<Ticket>, headers: HeaderMap) -> anyhow::R
                 .body(Body::from_stream(ReaderStream::new(file.take(end - start))))?)
         }
         Audio::Remote(stream) => {
-            let mut req = host
-                .audio
+            let mut req = ticket
+                .client
                 .get(stream.url.clone())
                 .headers(stream.headers.clone());
             if let Some(spec) = range_header {

@@ -1,7 +1,11 @@
 mod device;
+mod login;
 mod media;
+mod mix;
+mod modules;
 mod registry;
 mod routes;
+mod station;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -35,7 +39,10 @@ struct App {
     state: Mutex<Snapshot>,
     registry: Mutex<Registry>,
     tickets: Mutex<VecDeque<(String, Arc<media::Ticket>)>>,
+    stations: Mutex<VecDeque<station::Session>>,
     configuring: Mutex<()>,
+    pending_module: Mutex<Option<modules::Pending>>,
+    logins: Mutex<BTreeMap<String, login::Pending>>,
 }
 fn bad(reason: &'static str) -> (axum::http::StatusCode, &'static str) {
     (axum::http::StatusCode::BAD_REQUEST, reason)
@@ -45,6 +52,15 @@ fn nonce() -> String {
 }
 
 impl App {
+    async fn replace(&self, entry: Entry) {
+        let id = entry.id().to_owned();
+        self.logins.lock().await.remove(&id);
+        let mut registry = self.registry.lock().await;
+        registry.insert(id.clone(), entry);
+        self.stations.lock().await.retain(|s| s.source != id);
+        self.tickets.lock().await.retain(|(_, t)| t.source != id);
+    }
+
     async fn entry(&self, id: &str) -> Result<Entry, (axum::http::StatusCode, &'static str)> {
         self.registry
             .lock()
@@ -71,7 +87,8 @@ async fn router(root: PathBuf, plugins: Vec<Box<dyn Plugin>>, token: &str) -> Re
     let music = root.join("music");
     tokio::fs::create_dir_all(&music).await?;
     let data = Snapshot::read(&root).await?;
-    let plugins = registry::register(plugins, &data.preferences).await?;
+    let mut plugins = registry::register(plugins, &data.preferences, &root).await?;
+    modules::restore(&root, &data, &mut plugins).await;
     let host = Arc::new(App {
         root,
         music,
@@ -82,13 +99,27 @@ async fn router(root: PathBuf, plugins: Vec<Box<dyn Plugin>>, token: &str) -> Re
         state: Mutex::new(data),
         registry: Mutex::new(plugins),
         tickets: Default::default(),
+        stations: Default::default(),
         configuring: Default::default(),
+        pending_module: Default::default(),
+        logins: Default::default(),
     });
     let api = Router::new()
         .route("/state", get(routes::state))
         .route("/change", post(routes::change))
+        .route("/login/start", post(login::start))
+        .route("/login/poll", post(login::poll))
+        .route("/login/cancel", post(login::cancel))
         .route("/settings", post(routes::configure))
+        .route(
+            "/plugins/inspect",
+            post(modules::inspect).layer(DefaultBodyLimit::max(modules::MAX_FILE)),
+        )
+        .route("/plugins/install", post(modules::install))
+        .route("/plugins/remove", post(modules::remove))
         .route("/list", post(routes::list))
+        .route("/station/next", post(station::next))
+        .route("/station/feedback", post(station::feedback))
         .route("/lyrics", post(routes::lyrics))
         .route("/mirror", post(routes::mirror))
         .route("/files", post(routes::files))

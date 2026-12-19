@@ -14,6 +14,17 @@ pub(crate) type Preferences = BTreeMap<String, Preference>;
 pub(crate) struct Snapshot {
     pub library: Library,
     pub preferences: Preferences,
+    #[serde(default)]
+    pub modules: BTreeMap<String, String>,
+    #[serde(default)]
+    pub waves: BTreeMap<String, WaveHistory>,
+}
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+pub(crate) struct WaveHistory {
+    pub recent: Vec<Track>,
+    pub round: u64,
+    pub cursors: BTreeMap<String, String>,
 }
 
 impl Snapshot {

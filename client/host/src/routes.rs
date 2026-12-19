@@ -12,8 +12,26 @@ pub(super) async fn asset(axum::extract::Path(file): axum::extract::Path<String>
             include_bytes!("../../ui/index.html"),
         ),
         "style.css" => ("text/css", include_bytes!("../../ui/style.css")),
+        "wave.svg" => ("image/svg+xml", include_bytes!("../../ui/wave.svg")),
+        "i18n.js" => ("text/javascript", include_bytes!("../../ui/i18n.js")),
+        "colors.js" => ("text/javascript", include_bytes!("../../ui/colors.js")),
+        "picker.js" => ("text/javascript", include_bytes!("../../ui/picker.js")),
+        "en.json" => (
+            "application/json",
+            include_bytes!("../../ui/locales/en.json"),
+        ),
+        "ru.json" => (
+            "application/json",
+            include_bytes!("../../ui/locales/ru.json"),
+        ),
+        "sources.js" => ("text/javascript", include_bytes!("../../ui/sources.js")),
+        "screens.js" => ("text/javascript", include_bytes!("../../ui/screens.js")),
+        "preferences.js" => ("text/javascript", include_bytes!("../../ui/preferences.js")),
+        "modules.js" => ("text/javascript", include_bytes!("../../ui/modules.js")),
+        "login.js" => ("text/javascript", include_bytes!("../../ui/login.js")),
         "app.js" => ("text/javascript", include_bytes!("../../ui/app.js")),
         "icons.js" => ("text/javascript", include_bytes!("../../ui/icons.js")),
+        "station.js" => ("text/javascript", include_bytes!("../../ui/station.js")),
         "player.js" => ("text/javascript", include_bytes!("../../ui/player.js")),
         "mark.svg" => (
             "image/svg+xml",
@@ -56,7 +74,7 @@ pub(super) async fn change(State(host): State<Host>, Json(mut change): Json<Chan
         }
     };
     match &mut change {
-        Change::Play { tracks, .. } | Change::Import { tracks } => {
+        Change::Play { tracks, .. } | Change::Import { tracks } | Change::Extend { tracks } => {
             tracks.iter_mut().for_each(clean)
         }
         Change::Add { track, .. } | Change::Favorite { track } | Change::Enqueue { track } => {
@@ -66,6 +84,9 @@ pub(super) async fn change(State(host): State<Host>, Json(mut change): Json<Chan
     }
     let mut state = host.state.lock().await;
     let mut updated = state.clone();
+    if matches!(change, Change::ClearHistory) {
+        updated.waves.clear();
+    }
     let play = updated
         .library
         .change(change, |n| rand::random_range(0..n))
@@ -83,6 +104,8 @@ pub(super) struct Settings {
     values: BTreeMap<String, String>,
     #[serde(default)]
     forget: bool,
+    #[serde(default)]
+    sign_out: bool,
 }
 
 pub(super) async fn configure(State(host): State<Host>, Json(p): Json<Settings>) -> Api {
@@ -96,6 +119,14 @@ pub(super) async fn configure(State(host): State<Host>, Json(p): Json<Settings>)
         .ok_or(bad("Unknown plugin"))?;
     entry.enabled = p.enabled;
     entry.revision += 1;
+    let login = entry.manifest.device_login;
+    if p.sign_out {
+        let field = login.ok_or(bad("No account"))?.field;
+        entry.ctx.settings.remove(field);
+    }
+    if p.forget || p.sign_out {
+        entry.account = None;
+    }
     if p.forget {
         entry.ctx.settings.clear();
     }
@@ -106,6 +137,9 @@ pub(super) async fn configure(State(host): State<Host>, Json(p): Json<Settings>)
             .iter()
             .find(|f| f.key == key)
             .ok_or(bad("Unknown setting"))?;
+        if login.is_some_and(|l| l.field == key) {
+            return Err(bad("Use device sign-in"));
+        }
         if !field.choices.is_empty() && !field.choices.contains(&value.as_str()) {
             return Err(bad("Invalid choice"));
         }
@@ -127,12 +161,12 @@ pub(super) async fn configure(State(host): State<Host>, Json(p): Json<Settings>)
     *state = next;
     drop(state);
     let response = entry.view();
-    let mut registry = host.registry.lock().await;
-    registry.insert(p.source.clone(), entry);
-    host.tickets
-        .lock()
-        .await
-        .retain(|(_, t)| t.source != p.source);
+    if login.is_some() && (p.forget || p.sign_out) {
+        login::save(&host.root, &p.source, None)
+            .await
+            .map_err(|_| bad("Could not remove session"))?;
+    }
+    host.replace(entry).await;
     Ok(Json(response))
 }
 
@@ -148,6 +182,25 @@ pub(super) struct List {
 pub(super) async fn list(State(host): State<Host>, Json(p): Json<List>) -> Api {
     use wavedot_plugin_api::Query::*;
     let entry = host.entry(&p.source).await?;
+    if p.kind == "panel" {
+        let id = p.term.as_deref().ok_or(bad("Missing query"))?;
+        if !entry.manifest.panels.iter().any(|panel| {
+            panel.id == id
+                && (panel.blocks.is_empty()
+                    || panel.blocks.contains(&wavedot_plugin_api::Block::Catalog))
+        }) {
+            return Err(bad("Unknown list"));
+        }
+        let mut page = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            entry.plugin.panel(&entry.ctx, id, p.cursor.as_deref()),
+        )
+        .await
+        .map_err(|_| bad("Source timed out"))?
+        .map_err(|_| bad("Source could not load tracks"))?;
+        entry.normalize(&mut page.tracks);
+        return Ok(Json(json!({"tracks":page.tracks,"next":page.next})));
+    }
     let query = match p.kind.as_str() {
         "search" => Search(p.term.as_deref().ok_or(bad("Missing query"))?),
         "section" => Section,

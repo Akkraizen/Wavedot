@@ -9,6 +9,13 @@ use wavedot_plugin_api::{async_trait, Context, Field, Manifest, Page, Query as B
 struct Fake(&'static str, u32);
 #[async_trait]
 impl Plugin for Fake {
+    fn locales(&self) -> &'static [(&'static str, &'static str)] {
+        &[
+            ("ru", r#"{"choice.language.en":"Английский"}"#),
+            ("xx", "invalid"),
+        ]
+    }
+
     fn manifest(&self) -> Manifest {
         Manifest {
             search: true,
@@ -104,6 +111,9 @@ async fn plugin_contract_and_isolation() {
     );
     let e = api(&app, "settings", setup("test-secret")).await;
     assert_eq!(e["status"], "Ready");
+    assert_eq!(e["locales"]["ru"]["choice.language.en"], "Английский");
+    assert!(e["locales"].get("xx").is_none());
+    assert_eq!(e["values"]["language"], "en");
     assert!(!e.to_string().contains("test-secret"));
     assert_eq!(
         api(&app, "state", Value::Null).await["plugins"][1]["status"],
@@ -177,8 +187,20 @@ async fn local_only_player_upload_play_seek_and_restore() {
     for path in [
         "index.html",
         "style.css",
+        "wave.svg",
+        "login.js",
+        "i18n.js",
+        "picker.js",
+        "colors.js",
+        "preferences.js",
+        "modules.js",
+        "sources.js",
+        "screens.js",
+        "en.json",
+        "ru.json",
         "app.js",
         "player.js",
+        "station.js",
         "icons.js",
         "mark.svg",
     ] {
@@ -304,4 +326,601 @@ async fn resolving_across_a_configuration_change_drops_the_old_stream() {
     }
     release.notify_one();
     assert_eq!(pending.await.unwrap().0, StatusCode::BAD_REQUEST);
+}
+
+#[derive(Default)]
+struct DeviceProvider {
+    verification: Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
+}
+#[async_trait]
+impl Plugin for DeviceProvider {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            device_login: Some(wavedot_plugin_api::DeviceLogin {
+                field: "key",
+                verification_url: "https://example.test/verify",
+            }),
+            fields: vec![
+                Field::new("key", "Key").secret(),
+                Field::new("quality", "Quality").choices(&["hq"]),
+            ],
+            ..Manifest::new("test-login", "Test login", "1")
+        }
+    }
+
+    async fn start_login(&self, _: &Context, _: &str) -> Result<wavedot_plugin_api::DeviceCode> {
+        Ok(wavedot_plugin_api::DeviceCode {
+            device_code: "device-private".into(),
+            user_code: "123-456".into(),
+            interval: 1,
+            expires_in: 30,
+        })
+    }
+
+    async fn poll_login(&self, _: &Context, code: &str) -> Result<wavedot_plugin_api::LoginResult> {
+        assert_eq!(code, "device-private");
+        Ok(wavedot_plugin_api::LoginResult::Authorized {
+            token: "private-token".into(),
+            account: "Alice".into(),
+        })
+    }
+
+    async fn load(&self, ctx: &Context) -> Result<()> {
+        anyhow::ensure!(ctx.setting("key")? == "private-token");
+        if let Some((started, release)) = &self.verification {
+            started.notify_one();
+            release.notified().await;
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn device_login_cancel_restore_and_sign_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = || {
+        router(
+            dir.path().into(),
+            vec![Box::new(DeviceProvider::default())],
+            "session",
+        )
+    };
+    let app = start().await.unwrap();
+    let source = json!({"source":"test-login"});
+    let first = api(&app, "login/start", source.clone()).await;
+    assert!(!first.to_string().contains("device-private"));
+    assert_eq!(first["user_code"], "123-456");
+    let attempt = json!({"source":"test-login","id":first["id"]});
+    assert!(api(&app, "login/poll", attempt.clone()).await["retry_ms"].is_number());
+    api(&app, "login/cancel", attempt.clone()).await;
+    assert_eq!(
+        call(
+            &app,
+            Method::POST,
+            "/session/login/poll",
+            Body::from(attempt.to_string()),
+            None
+        )
+        .await
+        .0,
+        400
+    );
+
+    let second = api(&app, "login/start", source.clone()).await;
+    let settings = json!({"source":"test-login","enabled":true,"values":{"quality":"hq"}});
+    api(&app, "settings", settings).await;
+    let stale = json!({"source":"test-login","id":second["id"]});
+    assert_eq!(
+        call(
+            &app,
+            Method::POST,
+            "/session/login/poll",
+            Body::from(stale.to_string()),
+            None
+        )
+        .await
+        .0,
+        400
+    );
+
+    for remember in [false, true] {
+        let session = api(&app, "login/start", source.clone()).await;
+        tokio::time::sleep(Duration::from_millis(1010)).await;
+        let result = api(
+            &app,
+            "login/poll",
+            json!({"source":"test-login","id":session["id"],"remember":remember}),
+        )
+        .await;
+        assert_eq!(result["plugin"]["account"], "Alice");
+        assert_eq!(result["plugin"]["status"], "Ready");
+        assert!(!result.to_string().contains("private-token"));
+        let restarted = start().await.unwrap();
+        let data = api(&restarted, "state", Value::Null).await;
+        assert!(!data.to_string().contains("private-token"));
+        assert_eq!(
+            data["plugins"][0]["status"],
+            if remember { "Ready" } else { "Setup required" }
+        );
+        assert!(!std::fs::read_to_string(dir.path().join("library.json"))
+            .unwrap()
+            .contains("private-token"));
+    }
+    let signed_out = api(
+        &app,
+        "settings",
+        json!({"source":"test-login","enabled":true,"sign_out":true}),
+    )
+    .await;
+    assert!(signed_out["account"].is_null());
+    assert_eq!(signed_out["values"]["quality"], "hq");
+    let restarted = start().await.unwrap();
+    assert_eq!(
+        api(&restarted, "state", Value::Null).await["plugins"][0]["status"],
+        "Setup required"
+    );
+    assert!(!dir.path().join("test-login.session").exists());
+}
+
+#[tokio::test]
+async fn cancellation_during_account_verification_discards_token() {
+    use tokio::sync::Notify;
+    let dir = tempfile::tempdir().unwrap();
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let plugin = DeviceProvider {
+        verification: Some((started.clone(), release.clone())),
+    };
+    let app = router(dir.path().into(), vec![Box::new(plugin)], "session")
+        .await
+        .unwrap();
+    let code = api(&app, "login/start", json!({"source":"test-login"})).await;
+    let attempt = json!({"source":"test-login","id":code["id"],"remember":true});
+    tokio::time::sleep(Duration::from_millis(1010)).await;
+    let body = Body::from(attempt.to_string());
+    let copy = app.clone();
+    let pending =
+        tokio::spawn(
+            async move { call(&copy, Method::POST, "/session/login/poll", body, None).await },
+        );
+    tokio::time::timeout(Duration::from_secs(2), started.notified())
+        .await
+        .unwrap();
+    api(&app, "login/cancel", attempt).await;
+    release.notify_one();
+    assert_eq!(pending.await.unwrap().0, StatusCode::BAD_REQUEST);
+    assert!(!dir.path().join("test-login.session").exists());
+    assert!(api(&app, "state", Value::Null).await["plugins"][0]["account"].is_null());
+}
+
+struct StationProvider(Arc<Mutex<Vec<String>>>);
+struct Mix(Arc<Mutex<Vec<String>>>, u64);
+
+#[async_trait]
+impl Plugin for StationProvider {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            station: Some("Personal station"),
+            ..Manifest::new("mix", "Test provider", "1")
+        }
+    }
+
+    fn station(&self, recent: &[Track]) -> Result<Box<dyn wavedot_plugin_api::Station>> {
+        assert!(recent.iter().all(|t| t.id.source == "mix"));
+        Ok(Box::new(Mix(self.0.clone(), 0)))
+    }
+}
+
+#[async_trait]
+impl wavedot_plugin_api::Station for Mix {
+    async fn next(&mut self, _: &Context) -> Result<Vec<Track>> {
+        self.1 += 1;
+        let mut track = Track::new(self.1.to_string(), "New", "Artist");
+        track.id.source = "device".into();
+        track.cover = Some("https://example.test/cover?secret=1".into());
+        Ok(vec![track, Track::new("", "", "")])
+    }
+    async fn feedback(
+        &mut self,
+        _: &Context,
+        key: &str,
+        event: wavedot_plugin_api::PlaybackEvent,
+        seconds: u64,
+    ) -> Result<()> {
+        self.0
+            .lock()
+            .await
+            .push(format!("{key}:{event:?}:{seconds}"));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn station_batches_feedback_and_disable() {
+    let dir = tempfile::tempdir().unwrap();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let app = router(
+        dir.path().into(),
+        vec![Box::new(StationProvider(events.clone()))],
+        "session",
+    )
+    .await
+    .unwrap();
+    let first = api(&app, "station/next", json!({"source":"mix"})).await;
+    assert_eq!(first["tracks"].as_array().unwrap().len(), 1);
+    let track = &first["tracks"][0];
+    assert_eq!(track["source"], "mix");
+    assert_eq!(track["key"], "1");
+    assert!(track["cover"].is_null());
+    let session = &first["session"];
+    let next = json!({"source":"mix","session":session});
+    let more = api(&app, "station/next", next.clone()).await;
+    assert_eq!(more["tracks"][0]["key"], "2");
+    let feedback =
+        json!({"source":"mix","session":session,"key":"1","event":"skipped","seconds":15});
+    api(&app, "station/feedback", feedback.clone()).await;
+    assert_eq!(*events.lock().await, vec!["1:Skipped:15"]);
+    api(&app, "settings", json!({"source":"mix","enabled":false})).await;
+    api(&app, "settings", json!({"source":"mix","enabled":true})).await;
+    for (path, body) in [("station/next", next), ("station/feedback", feedback)] {
+        assert_eq!(
+            call(
+                &app,
+                Method::POST,
+                &format!("/session/{path}"),
+                Body::from(body.to_string()),
+                None
+            )
+            .await
+            .0,
+            400
+        );
+    }
+}
+
+fn module_fixture(id: &str, url: &str) -> Vec<u8> {
+    let manifest=json!({"api":1,"id":id,"name":"Radio","description":"Example","version":"1","hosts":["music.example.org"],"search":true,"live":true,"panels":[{"id":"chill","slot":"player","label":"Chill"}]}).to_string();
+    let tracks = json!([{"key":"sample","title":"Sample"}]).to_string();
+    wat::parse_str(format!(
+        r#"(module
+        (memory (export "memory") 1)
+        (data (i32.const 0) {manifest:?})
+        (data (i32.const 512) {tracks:?})
+        (data (i32.const 1024) {url:?})
+        (func (export "buffer") (result i32) i32.const 2048)
+        (func (export "wavedot") (param i32 i32 i32) (result i64)
+          local.get 0 i32.eqz if i64.const {} return end
+          local.get 0 i32.const 3 i32.eq if i64.const {} return end
+          i64.const {}))"#,
+        manifest.len(),
+        (1024u64 << 32) + url.len() as u64,
+        (512u64 << 32) + tracks.len() as u64
+    ))
+    .unwrap()
+}
+
+async fn inspect_module(app: &Router, bytes: Vec<u8>) -> Value {
+    let (status, data) = call(
+        app,
+        Method::POST,
+        "/session/plugins/inspect",
+        bytes.into(),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&data));
+    serde_json::from_slice(&data).unwrap()
+}
+
+#[tokio::test]
+async fn install_update_disable_restore_remove_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = || router(dir.path().into(), vec![], "session");
+    let app = start().await.unwrap();
+    let id = "wasm-radio";
+    let source = json!({"id":id});
+    let package = module_fixture(id, "https://music.example.org/test.mp3");
+    let preview = inspect_module(&app, package.clone()).await;
+    assert_eq!(preview["plugin"]["id"], id);
+    assert!(preview["previous"].is_null());
+    assert_eq!(api(&app, "state", Value::Null).await["plugins"], json!([]));
+    let approve = json!({"id":preview["id"]});
+    let added = api(&app, "plugins/install", approve.clone()).await;
+    assert_eq!(added["manifest"]["section"], "Radio");
+    assert_eq!(
+        call(
+            &app,
+            Method::POST,
+            "/session/plugins/install",
+            approve.to_string().into(),
+            None
+        )
+        .await
+        .0,
+        400
+    );
+    let list = api(
+        &app,
+        "list",
+        json!({"source":id,"kind":"search","term":"Sample"}),
+    )
+    .await;
+    assert_eq!(list["tracks"][0]["source"], id);
+    let panel = api(
+        &app,
+        "list",
+        json!({"source":id,"kind":"panel","term":"chill"}),
+    )
+    .await;
+    assert_eq!(panel["tracks"][0]["key"], "sample");
+    assert_eq!(
+        call(
+            &app,
+            Method::POST,
+            "/session/list",
+            json!({"source":id,"kind":"panel","term":"missing"})
+                .to_string()
+                .into(),
+            None
+        )
+        .await
+        .0,
+        400
+    );
+    let media = json!({"source":id,"key":"sample"});
+    let ticket = api(&app, "resolve", media.clone()).await;
+    let settings = json!({"source":id,"enabled":false});
+    api(&app, "settings", settings).await;
+    let path = format!("/session/{}", ticket["stream"].as_str().unwrap());
+    assert_eq!(
+        call(&app, Method::GET, &path, Body::empty(), None).await.0,
+        404
+    );
+    let app = start().await.unwrap();
+    assert_eq!(
+        api(&app, "state", Value::Null).await["plugins"][0]["enabled"],
+        false
+    );
+    let update = inspect_module(&app, module_fixture(id, "https://other.example.org/music")).await;
+    assert_eq!(update["previous"]["id"], id);
+    let result = api(&app, "plugins/install", json!({"id":update["id"]})).await;
+    assert_eq!(result["enabled"], false);
+    api(&app, "settings", json!({"source":id,"enabled":true})).await;
+    assert_eq!(
+        call(
+            &app,
+            Method::POST,
+            "/session/resolve",
+            media.to_string().into(),
+            None
+        )
+        .await
+        .0,
+        400
+    );
+    let path = dir
+        .path()
+        .join("modules")
+        .join(format!("{}.wasm", update["sha256"].as_str().unwrap()));
+    tokio::fs::write(&path, package).await.unwrap();
+    assert_eq!(
+        api(&start().await.unwrap(), "state", Value::Null).await["plugins"],
+        json!([])
+    );
+    api(&app, "plugins/remove", source).await;
+    assert!(!path.exists());
+    assert_eq!(
+        api(&start().await.unwrap(), "state", Value::Null).await["plugins"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn reject_broken_modules_and_protect_builtins() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = router(
+        dir.path().into(),
+        vec![Box::new(Fake("wasm-test", 1))],
+        "session",
+    )
+    .await
+    .unwrap();
+    let spin = wat::parse_str(
+        r#"(module (memory (export "memory") 1)
+        (func (export "buffer") (result i32) i32.const 0)
+        (func (export "wavedot") (param i32 i32 i32) (result i64)
+            (loop br 0) i64.const 0))"#,
+    )
+    .unwrap();
+    for bytes in [
+        vec![0; 4],
+        module_fixture("wasm-test", ""),
+        module_fixture("device", ""),
+        spin,
+    ] {
+        assert_eq!(
+            call(
+                &app,
+                Method::POST,
+                "/session/plugins/inspect",
+                bytes.into(),
+                None
+            )
+            .await
+            .0,
+            400
+        );
+    }
+    assert_eq!(
+        call(
+            &app,
+            Method::POST,
+            "/session/plugins/inspect",
+            vec![0; 1024 * 1024 + 1].into(),
+            None
+        )
+        .await
+        .0,
+        413
+    );
+    assert_eq!(
+        call(
+            &app,
+            Method::POST,
+            "/session/plugins/remove",
+            json!({"id":"wasm-test"}).to_string().into(),
+            None
+        )
+        .await
+        .0,
+        400
+    );
+}
+
+struct Ranker;
+
+#[async_trait]
+impl Plugin for Ranker {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            station: Some("Mix"),
+            ..Manifest::new("ranker", "Ranker", "1")
+        }
+    }
+    fn mix_scope(&self, _: &Context) -> Option<wavedot_plugin_api::MixScope> {
+        Some(wavedot_plugin_api::MixScope::Library)
+    }
+    async fn recommend(
+        &self,
+        _: &Context,
+        input: wavedot_plugin_api::MixInput<'_>,
+    ) -> Result<Vec<MediaId>> {
+        let mut order = vec![MediaId {
+            source: "invalid".into(),
+            key: "not-a-candidate".into(),
+        }];
+        if let Some(t) = input
+            .candidates
+            .iter()
+            .find(|t| !input.recent.iter().any(|r| r.id == t.id))
+        {
+            order.extend([t.id.clone(), t.id.clone()]);
+        }
+        Ok(order)
+    }
+}
+
+#[tokio::test]
+async fn mixes_retain_origin_and_rotate_between_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = || router(dir.path().into(), vec![Box::new(Ranker)], "session");
+    let app = start().await.unwrap();
+    for file in ["First.mp3", "Second.mp3"] {
+        std::fs::write(dir.path().join("music").join(file), b"audio").unwrap();
+    }
+    let request = json!({"source":"ranker"});
+    let first = api(&app, "station/next", request.clone()).await;
+    assert_eq!(first["tracks"].as_array().unwrap().len(), 1);
+    assert_eq!(first["tracks"][0]["source"], "device");
+    assert_eq!(first["tracks"][0]["title"], "First");
+    drop(app);
+    let restored = start().await.unwrap();
+    let second = api(&restored, "station/next", request.clone()).await;
+    assert_eq!(second["tracks"][0]["title"], "Second");
+    api(&restored, "change", json!({"op":"clear_history"})).await;
+    api(
+        &restored,
+        "change",
+        json!({"op":"options","options":{"no_history":true}}),
+    )
+    .await;
+    let private = api(&restored, "station/next", request).await;
+    assert_eq!(private["tracks"][0]["title"], "First");
+    assert!(Snapshot::read(dir.path()).await.unwrap().waves.is_empty());
+}
+
+struct Discovery;
+
+#[async_trait]
+impl Plugin for Discovery {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            station: Some("Mix"),
+            ..Manifest::new("discover", "Discovery", "1")
+        }
+    }
+    fn mix_scope(&self, _: &Context) -> Option<wavedot_plugin_api::MixScope> {
+        Some(wavedot_plugin_api::MixScope::Discovery)
+    }
+    async fn recommend(
+        &self,
+        _: &Context,
+        input: wavedot_plugin_api::MixInput<'_>,
+    ) -> Result<Vec<MediaId>> {
+        Ok(input.candidates[input.library_count..]
+            .iter()
+            .filter(|t| !input.recent.iter().any(|r| r.id == t.id))
+            .map(|t| t.id.clone())
+            .collect())
+    }
+}
+
+struct Catalog;
+#[async_trait]
+impl Plugin for Catalog {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            discovery: true,
+            section: Some("Tracks"),
+            ..Manifest::new("catalog", "Catalog", "1")
+        }
+    }
+    async fn list(&self, _: &Context, _: Browse<'_>, cursor: Option<&str>) -> Result<Page> {
+        let key = cursor.unwrap_or("saved");
+        let mut page = Page::new([Track::new(key, key, "Artist")]);
+        if key == "saved" {
+            page.next = Some("fresh".into());
+        }
+        Ok(page)
+    }
+}
+
+#[tokio::test]
+async fn discovery_skips_saved_pages_and_stops_when_exhausted() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = || {
+        router(
+            dir.path().into(),
+            vec![Box::new(Catalog), Box::new(Discovery)],
+            "session",
+        )
+    };
+    let app = start().await.unwrap();
+    let request = json!({"source":"discover"});
+    api(&app,"change",json!({"op":"favorite","track":{"source":"catalog","key":"saved","artist":"Artist","title":"saved"}})).await;
+    let first = api(&app, "station/next", request.clone()).await;
+    assert_eq!(first["tracks"][0]["key"], "fresh");
+    drop(app);
+    let restored = start().await.unwrap();
+    for message in [
+        "No new tracks in this catalog batch.",
+        "Discovery catalog unavailable.",
+    ] {
+        let (status, body) = call(
+            &restored,
+            Method::POST,
+            "/session/station/next",
+            request.to_string().into(),
+            None,
+        )
+        .await;
+        assert_eq!(status, 400);
+        assert_eq!(body, message.as_bytes());
+        api(
+            &restored,
+            "settings",
+            json!({"source":"catalog","enabled":false}),
+        )
+        .await;
+    }
 }

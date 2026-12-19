@@ -7,15 +7,17 @@ use wavedot_plugin_api::*;
 pub(crate) struct Entry {
     pub plugin: Arc<dyn Plugin>,
     pub manifest: Manifest,
+    pub installed: Option<Arc<super::modules::Info>>,
     pub ctx: Context,
     pub enabled: bool,
     pub revision: u64,
+    pub account: Option<String>,
     pub status: &'static str,
 }
 
 pub(crate) type Registry = BTreeMap<String, Entry>;
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id
@@ -26,6 +28,7 @@ fn valid_id(id: &str) -> bool {
 pub(crate) async fn register(
     plugins: Vec<Box<dyn Plugin>>,
     prefs: &super::Preferences,
+    root: &std::path::Path,
 ) -> Result<Registry> {
     let http = reqwest::Client::builder()
         .user_agent("Wavedot/0.1")
@@ -40,6 +43,13 @@ pub(crate) async fn register(
         if !valid_id(id)
             || id == "device"
             || registry.contains_key(id)
+            || manifest.device_login.is_some_and(|login| {
+                !manifest
+                    .fields
+                    .iter()
+                    .any(|f| f.key == login.field && f.secret && f.required)
+                    || !public_art(login.verification_url)
+            })
             || manifest
                 .fields
                 .iter()
@@ -51,12 +61,14 @@ pub(crate) async fn register(
         let mut entry = Entry {
             plugin: Arc::from(plugin),
             manifest,
+            installed: None,
             ctx: Context {
                 http: http.clone(),
                 settings: Default::default(),
             },
             enabled: true,
             revision: 0,
+            account: None,
             status: "Starting",
         };
         if let Some(p) = prefs.get(id) {
@@ -69,6 +81,7 @@ pub(crate) async fn register(
                 }
             }
         }
+        super::login::restore(root, &mut entry).await;
         registry.insert(id.into(), entry);
     }
     futures_util::future::join_all(registry.values_mut().map(Entry::reload)).await;
@@ -76,6 +89,11 @@ pub(crate) async fn register(
 }
 
 impl Entry {
+    pub fn id(&self) -> &str {
+        self.installed
+            .as_ref()
+            .map_or(self.manifest.id, |info| &info.id)
+    }
     pub fn ready(&self) -> bool {
         self.status == "Ready"
     }
@@ -93,7 +111,27 @@ impl Entry {
             .collect()
     }
     pub fn view(&self) -> Value {
-        json!({"manifest":self.manifest,"enabled":self.enabled,"status":self.status,"values":self.public_settings(),
+        let mut manifest = json!(self.manifest);
+        if let Some(info) = &self.installed {
+            manifest["id"] = json!(info.id);
+            manifest["name"] = json!(info.name);
+            if self.manifest.section.is_some() {
+                manifest["section"] = json!(info.name);
+            }
+            manifest["description"] = json!(info.description);
+            manifest["version"] = json!(info.version);
+        }
+        let locales: BTreeMap<_, _> = self
+            .plugin
+            .locales()
+            .iter()
+            .filter_map(|(lang, raw)| {
+                serde_json::from_str::<BTreeMap<String, String>>(raw)
+                    .ok()
+                    .map(|strings| (*lang, strings))
+            })
+            .collect();
+        json!({"manifest":manifest,"mix":self.plugin.mix_scope(&self.ctx).is_some(),"locales":locales,"installed":self.installed.as_deref(),"account":self.account,"enabled":self.enabled,"status":self.status,"values":self.public_settings(),
             "provided":self.ctx.settings.keys().collect::<Vec<_>>()})
     }
     pub async fn reload(&mut self) {
@@ -138,14 +176,18 @@ impl Entry {
             self.plugin.list(&self.ctx, query, cursor),
         )
         .await??;
-        for t in &mut page.tracks {
-            t.id.source = self.manifest.id.into();
+        self.normalize(&mut page.tracks);
+        Ok(page)
+    }
+
+    pub fn normalize(&self, tracks: &mut Vec<Track>) {
+        for t in &mut *tracks {
+            t.id.source = self.id().into();
             if t.cover.as_deref().is_some_and(|url| !public_art(url)) {
                 t.cover = None;
             }
         }
-        page.tracks.retain(Track::valid);
-        Ok(page)
+        tracks.retain(Track::valid);
     }
 }
 

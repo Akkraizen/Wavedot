@@ -44,7 +44,7 @@ pub(crate) async fn list(dir: &Path) -> Result<Vec<Track>> {
             continue;
         }
         let stem = name.rsplit_once('.').unwrap().0;
-        let (artist, title) = stem.split_once(" - ").unwrap_or(("On this device", stem));
+        let (artist, title) = stem.split_once(" - ").unwrap_or(("", stem));
         let mut track = Track::new(&name, title, artist);
         track.id.source = "device".into();
         tracks.push(track);

@@ -5,6 +5,8 @@ license.workspace = true
 edition.workspace = true
 
 [dependencies]
+wasmi.workspace = true
+sha2.workspace = true
 wavedot-model.workspace = true
 wavedot-plugin-api.workspace = true
 anyhow.workspace = true
@@ -18,5 +20,6 @@ hex.workspace = true
 rand.workspace = true
 
 [dev-dependencies]
+wat.workspace = true
 tempfile.workspace = true
 tower.workspace = true

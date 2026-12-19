@@ -10,6 +10,8 @@ license = "GPL-3.0-only"
 edition = "2021"
 
 [workspace.dependencies]
+wat = "1"
+wasmi = { version = "2.0.6", default-features = false, features = ["stable", "std", "validate", "portable-dispatch"] }
 wavedot-model = { version = "0.1.0", path = "core/model" }
 wavedot-plugin-api = { version = "0.1.0", path = "core/plugin-api" }
 wavedot-host = { path = "client/host" }

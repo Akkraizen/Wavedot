@@ -2367,11 +2367,6 @@ dialog .meta .artist-credit {
         transform: scale(1.025);
     }
 }
-@media (min-width: 1380px) {
-    .track-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-}
 @media (max-width: 680px) {
     .track-grid {
         grid-template-columns: minmax(0, 1fr);

@@ -12,3 +12,9 @@ anyhow.workspace = true
 wry.workspace = true
 tao.workspace = true
 dirs.workspace = true
+image.workspace = true
+tray-icon.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk.workspace = true

@@ -5,7 +5,11 @@ import tempfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-env = dict(os.environ, CARGO_TARGET_DIR=str(root / "target"), CARGO_BUILD_JOBS="2")
+env = dict(
+    os.environ,
+    CARGO_TARGET_DIR=os.environ.get("CARGO_TARGET_DIR", str(root / "target")),
+    CARGO_BUILD_JOBS="2",
+)
 
 
 def run(directory, *args, **extra):
@@ -46,7 +50,7 @@ with tempfile.TemporaryDirectory() as temp:
         "wavedot-host",
         WAVEDOT_EXPECT_PLUGINS="",
     )
-    run(app, "cargo", "build", "--offline", "-p", "wavedot")
+    run(app, "cargo", "build", "--offline", "-p", "wavedot", WAVEDOT_EXPECT_PLUGINS="")
     print("Local-only bundle passed", flush=True)
 
     packages = [root / "examples/hello"]
@@ -57,10 +61,14 @@ with tempfile.TemporaryDirectory() as temp:
         name = package.name
         plugin = temp / name
         shutil.copytree(
-            package, plugin, ignore=shutil.ignore_patterns("target", ".git")
+            package,
+            plugin,
+            ignore=shutil.ignore_patterns("target", ".git", "*.local", ".env"),
         )
         run(plugin, "git", "init", "-q")
         run(plugin, "git", "add", "Cargo.toml", "src")
+        if (plugin / "build.rs").exists():
+            run(plugin, "git", "add", "build.rs")
         run(
             plugin,
             "git",
@@ -105,3 +113,5 @@ with tempfile.TemporaryDirectory() as temp:
         print(f"Git plugin {name} passed", flush=True)
 
 run(root, "cargo", "build", "--locked", "--offline", "-p", "wavedot")
+run(root, "cargo", "test", "--locked", "--offline", "-p", "wavedot-bundle")
+print("Restored bundle passed", flush=True)

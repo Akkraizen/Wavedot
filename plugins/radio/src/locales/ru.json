@@ -1,0 +1,13 @@
+{
+    "name": "Интернет-радио",
+    "description": "Радиостанции из каталога Radio Browser",
+    "screen": "Радио",
+    "field.country": "Страна",
+    "choice.country.World": "Все страны",
+    "choice.country.DE": "Германия",
+    "choice.country.FR": "Франция",
+    "choice.country.GB": "Великобритания",
+    "choice.country.JP": "Япония",
+    "choice.country.RU": "Россия",
+    "choice.country.US": "США"
+}

@@ -1,0 +1,8 @@
+preserve_hierarchy: true
+files:
+  - source: /client/ui/locales/en.json
+    translation: /client/ui/locales/%two_letters_code%.json
+  - source: /plugins/*/src/locales/en.json
+    translation: /%original_path%/%two_letters_code%.json
+  - source: /client/android/res/values/strings.xml
+    translation: /client/android/res/values-%two_letters_code%/strings.xml

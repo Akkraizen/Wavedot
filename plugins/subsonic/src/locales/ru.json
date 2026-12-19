@@ -1,0 +1,6 @@
+{
+    "description": "Подключение к вашему серверу Navidrome или Subsonic",
+    "field.server": "Адрес сервера",
+    "field.user": "Имя пользователя",
+    "field.password": "Пароль"
+}

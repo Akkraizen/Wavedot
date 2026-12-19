@@ -1,0 +1,13 @@
+{
+    "name": "Internet radio",
+    "description": "Live stations from Radio Browser",
+    "screen": "Radio",
+    "field.country": "Country",
+    "choice.country.World": "All countries",
+    "choice.country.DE": "Germany",
+    "choice.country.FR": "France",
+    "choice.country.GB": "United Kingdom",
+    "choice.country.JP": "Japan",
+    "choice.country.RU": "Russia",
+    "choice.country.US": "United States"
+}

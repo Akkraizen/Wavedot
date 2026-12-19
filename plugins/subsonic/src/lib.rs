@@ -46,6 +46,13 @@ async fn get(ctx: &Context, url: Url) -> Result<Value> {
 
 #[async_trait]
 impl Plugin for Subsonic {
+    fn locales(&self) -> &'static [(&'static str, &'static str)] {
+        &[
+            ("en", include_str!("locales/en.json")),
+            ("ru", include_str!("locales/ru.json")),
+        ]
+    }
+
     fn manifest(&self) -> Manifest {
         Manifest {
             description: "Connect to your Navidrome or Subsonic server",

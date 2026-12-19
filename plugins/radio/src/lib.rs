@@ -9,6 +9,13 @@ pub fn plugin() -> Box<dyn Plugin> {
 
 #[async_trait]
 impl Plugin for Radio {
+    fn locales(&self) -> &'static [(&'static str, &'static str)] {
+        &[
+            ("en", include_str!("locales/en.json")),
+            ("ru", include_str!("locales/ru.json")),
+        ]
+    }
+
     fn manifest(&self) -> Manifest {
         Manifest {
             description: "Live stations from Radio Browser",

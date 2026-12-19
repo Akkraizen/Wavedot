@@ -2,6 +2,57 @@
 
 const android = window.WavedotAndroid;
 const audio = document.querySelector('audio');
+let audioGraph,
+    volume = 100,
+    lastVolume = 100;
+
+async function desktopAudio() {
+    if (!audioGraph) audioGraph = { context: new AudioContext() };
+    const { context } = audioGraph;
+    await context.resume();
+    if (!audioGraph.source) {
+        const output = context.createGain();
+        output.gain.value = volume / 100;
+        output.connect(context.destination);
+        const source = context.createMediaElementSource(audio);
+        source.connect(output);
+        Object.assign(audioGraph, { source, output });
+        audio.volume = 1;
+    }
+    return audioGraph;
+}
+
+function volumeControls() {
+    const slider = el('input');
+    slider.type = 'range';
+    slider.min = 0;
+    slider.max = 100;
+    slider.setAttribute('aria-label', tr('player.volume'));
+    const speaker = circle('', null, () => setVolume(volume ? 0 : lastVolume), 'volume');
+    function render() {
+        slider.value = volume;
+        slider.style.setProperty('--fill', volume + '%');
+        const label = volume ? tr('player.mute') : tr('player.unmute');
+        if (speaker.title === label) return;
+        speaker.title = label;
+        speaker.setAttribute('aria-label', label);
+        speaker.replaceChildren(glyph(volume ? 'volume' : 'muted'));
+    }
+    function setVolume(value) {
+        volume = value;
+        if (volume) lastVolume = volume;
+        if (audioGraph?.output) audioGraph.output.gain.value = volume / 100;
+        else audio.volume = volume / 100;
+        audio.muted = !volume;
+        if (window.AudioContext && audioGraph?.context.state !== 'running')
+            desktopAudio().catch(() => {});
+        render();
+    }
+    slider.oninput = () => setVolume(Number(slider.value));
+    render();
+    return [speaker, slider];
+}
+
 let generation = 0,
     playing = false,
     loading = false,
@@ -23,12 +74,12 @@ function progress(pos, len) {
     for (const node of $$('.progress')) {
         const input = $('input', node);
         input.disabled = !duration || !!live();
-        if (input !== document.activeElement || !input.matches(':active')) {
+        if (!input.matches(':active')) {
             input.value = duration ? Math.round((seconds * 1000) / duration) : 0;
-            input.style.setProperty('--fill', input.value / 10 + '%');
+            updateTimeline(input);
         }
         $('time', node).textContent = clock(seconds);
-        $('time:last-child', node).textContent = live() ? 'Live' : clock(duration);
+        $('time:last-child', node).textContent = live() ? tr('player.live') : clock(duration);
     }
     const lines = $$('.lyric[data-time]');
     if (lines.length) {
@@ -37,14 +88,17 @@ function progress(pos, len) {
             lines.forEach((line) => line.classList.toggle('active', line === active));
             active.scrollIntoView({
                 block: 'center',
-                behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+                behavior:
+                    options().reduced_motion || matchMedia('(prefers-reduced-motion: reduce)').matches
+                        ? 'instant'
+                        : 'smooth',
             });
         }
     }
-    if (playing && Math.abs(seconds - saved) > 10 && current()) savePosition();
+    if (playing && !options().no_resume && Math.abs(seconds - saved) > 10 && current()) savePosition();
 }
 function savePosition() {
-    if (!current() || !loaded || live()) return;
+    if (!current() || !loaded || live() || options().no_resume) return;
     saved = seconds;
     run(() => change('progress', { id: mediaId(current()), position: Math.floor(saved) }));
 }
@@ -73,11 +127,13 @@ async function startTrack() {
     const id = ++generation;
     loaded = playing = false;
     loading = true;
-    seekPending = library.queue.position;
+    seekPending = options().no_resume ? 0 : library.queue.position;
     seconds = saved = seekPending;
     duration = t.duration || 0;
-    if (android) android.begin(id, t.title, t.artist);
-    else {
+    if (android) {
+        android.begin(id, t.title, artistLabel(t));
+        if (sleepUntil > 0) syncSleep();
+    } else {
         audio.pause();
         audio.removeAttribute('src');
         audio.load();
@@ -106,17 +162,22 @@ function toggle() {
     else return audio.play();
 }
 function prev() {
-    if (seconds > 4 && !live()) return seek(0);
+    if (!options().skip_back && seconds > 4 && !live()) return seek(0);
     return run(() => change('advance', { previous: true, ended: false }));
 }
 function next(ended = false) {
-    return run(() => change('advance', { previous: false, ended }));
+    return run(() => advanceStation(ended));
 }
 function signal(event, pos, len) {
     if (!library || !current()) return;
+    if (event === 'sleep') {
+        if (sleepUntil > 0 && Date.now() >= sleepUntil - 1000) setSleep(0);
+        return;
+    }
+    if (event === 'timeupdate' && checkSleep()) return;
     if (event === 'error') {
         stopPlayback();
-        return toast('Playback failed. Try another track or check the source.');
+        return toast(tr('player.failed'));
     }
     if (event === 'loadedmetadata') {
         loaded = true;
@@ -129,15 +190,29 @@ function signal(event, pos, len) {
         loading = false;
         if (recorded !== generation) {
             recorded = generation;
+            stationEvent('started');
+            if (!options().single && sleepUntil !== -1) prefetchStation();
             const id = mediaId(current());
             run(() => change('played', { id }));
         }
     }
     if (event === 'ended') {
+        stationEvent('finished', pos || len);
         playing = loading = false;
         loaded = false;
+        const due = sleepUntil === -1 || (sleepUntil > 0 && Date.now() >= sleepUntil);
+        if (options().single || due) {
+            if (due) setSleep(0);
+            if (android) android.control(generation, 'pause', 0);
+            const id = mediaId(current());
+            run(() => change('progress', { id, position: 0 }));
+            progress(0, len);
+            drawPlayer();
+            return;
+        }
         if (
             android &&
+            !station &&
             library.queue.index === library.queue.tracks.length - 1 &&
             library.queue.repeat === 'Off'
         )
@@ -167,35 +242,54 @@ if (android) {
 }
 function transport() {
     const q = library.queue;
+    const shuffle = circle(
+        tr('player.shuffle'),
+        'shuffle',
+        () => change('shuffle'),
+        q.original ? 'active' : '',
+    );
+    shuffle.disabled = !!station;
     return el(
         'div',
         'transport',
-        circle('Shuffle', 'shuffle', () => change('shuffle'), q.original ? 'active' : ''),
-        circle('Previous', 'previous', prev),
+        shuffle,
+        circle(tr('player.previous'), 'previous', prev),
         circle(
-            loading ? 'Cancel loading' : playing ? 'Pause' : 'Play',
+            loading ? tr('player.cancel') : playing ? tr('player.pause') : tr('player.play'),
             loading ? 'close' : playing ? 'pause' : 'play',
             toggle,
             'primary',
         ),
-        circle('Next', 'next', () => next(), 'skip'),
-        circle('Repeat: ' + q.repeat, 'repeat', () => change('repeat'), q.repeat !== 'Off' ? 'active' : ''),
+        circle(tr('player.next'), 'next', () => next(), 'skip'),
+        circle(
+            tr('player.repeat' + q.repeat),
+            'repeat',
+            () => change('repeat'),
+            q.repeat !== 'Off' ? 'active' : '',
+        ),
     );
+}
+function updateTimeline(input) {
+    input.parentElement.style.setProperty('--fill', input.value / 10 + '%');
+    input.setAttribute('aria-valuetext', clock((duration * input.value) / 1000));
 }
 function timeline() {
     const input = el('input');
     input.type = 'range';
     input.min = 0;
     input.max = 1000;
-    input.setAttribute('aria-label', 'Seek');
-    input.oninput = () => input.style.setProperty('--fill', input.value / 10 + '%');
+    input.setAttribute('aria-label', tr('player.seek'));
+    input.oninput = () => updateTimeline(input);
     input.onchange = () => seek((duration * input.value) / 1000);
-    return el('div', 'progress', el('time'), input, el('time'));
+    return el('div', 'progress', el('time'), el('div', 'seek', input), el('time'));
 }
 function drawPlayer() {
+    syncColors();
+    drawStations();
+    drawBlocks();
     const track = current();
     const info = button(
-        'Now playing',
+        tr('player.now'),
         null,
         'info',
         () => (track ? nowPlaying() : navigate('library')),
@@ -203,27 +297,18 @@ function drawPlayer() {
     );
     info.append(
         cover(track),
-        meta(track?.title || 'Nothing playing', loading ? 'Loading…' : track?.artist || 'Choose a track'),
+        meta(
+            track?.title || tr('player.idle'),
+            loading ? tr('common.loading') : (track && artistLabel(track)) || tr('player.choose'),
+        ),
     );
-    const volume = el('input');
-    volume.type = 'range';
-    volume.min = 0;
-    volume.max = 100;
-    volume.value = audio.volume * 100;
-    volume.setAttribute('aria-label', 'Volume');
-    volume.style.setProperty('--fill', volume.value + '%');
-    volume.oninput = () => {
-        audio.volume = volume.value / 100;
-        volume.style.setProperty('--fill', volume.value + '%');
-        if (android) android.control(generation, 'volume', audio.volume);
-    };
     const tools = el(
         'div',
         'line tools',
-        circle('Queue', 'queue', queueSheet, 'queue'),
-        track ? circle('Track options', 'more', () => trackMenu(track)) : null,
+        circle(tr('player.queue'), 'queue', queueSheet, 'queue'),
+        track ? circle(tr('player.options'), 'more', () => trackMenu(track)) : null,
     );
-    if (!android) tools.append(el('span', 'volume', glyph('volume')), volume);
+    if (!android) tools.append(...volumeControls());
     document.body.classList.toggle('playing', playing);
     $('footer').replaceChildren(
         el('div', 'line', info, track ? heart(track) : null),
@@ -253,29 +338,38 @@ function nowPlaying() {
     const track = current();
     if (!track) return;
     sheet(
-        'Now playing',
+        tr('player.now'),
         cover(track, 'poster'),
-        meta(track.title, track.artist),
+        el(
+            'div',
+            'meta',
+            el('b', '', track.title),
+            artistName(track) ? artistCredit(track) : el('small', '', artistLabel(track)),
+        ),
         timeline(),
         transport(),
         el(
             'div',
             'transport extras',
             heart(track),
-            circle('Queue', 'queue', queueSheet),
-            circle('More', 'more', () => trackMenu(track)),
+            circle(tr('player.queue'), 'queue', queueSheet),
+            circle(tr('timer.title'), 'moon', sleepSheet, sleepUntil ? 'active' : ''),
+            circle(tr('common.more'), 'more', () => trackMenu(track)),
         ),
+        ...extensionButtons('player'),
     );
     progress(seconds, duration);
 }
 function queueSheet() {
     const tracks = library.queue.tracks;
     sheet(
-        'Queue',
-        el('div', 'queue-list', tracks.length ? rows(tracks, true) : hint('Your queue is empty.')),
+        source(station?.source)?.manifest.station || tr('player.queue'),
+        el('div', 'queue-list', tracks.length ? rows(tracks, true) : hint(tr('player.empty'))),
         tracks.length
             ? actions(
-                  button('Clear queue', 'trash', 'tonal', async () => {
+                  button(tr('player.clear'), 'trash', 'tonal', async () => {
+                      setSleep(0);
+                      stationEvent('skipped', seconds);
                       stopPlayback();
                       await change('clear');
                       closeSheet();
@@ -285,12 +379,17 @@ function queueSheet() {
     );
 }
 async function lyrics(track) {
-    const target = el('div', '', hint('Loading…'));
-    sheet('Lyrics', target);
+    const target = el('div', '', hint(tr('common.loading')));
+    sheet(tr('track.lyrics'), target);
     try {
         const response = await api('lyrics', track);
-        if (!response.text) return target.replaceChildren(hint('No lyrics found.'));
-        target.replaceChildren(hint(response.provider));
+        if (!response.text) return target.replaceChildren(hint(tr('player.noLyrics')));
+        target.replaceChildren(
+            hint(
+                data.plugins.find((p) => p.baseName === response.provider)?.manifest.name ||
+                    response.provider,
+            ),
+        );
         for (const line of response.text.split('\n')) {
             const match = line.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/);
             if (match && same(track, current())) {
@@ -301,6 +400,6 @@ async function lyrics(track) {
             } else target.append(el('p', 'lyric', match ? match[3] : line));
         }
     } catch {
-        target.replaceChildren(hint('Lyrics unavailable.'));
+        target.replaceChildren(hint(tr('player.unavailable')));
     }
 }

@@ -8,7 +8,7 @@ const mediaId = ({ source, key }) => ({ source, key });
 const same = (a, b) => !!a && !!b && a.source === b.source && a.key === b.key;
 const active = (p) => p.status === 'Ready';
 const source = (id) => data.plugins.find((p) => p.manifest.id === id);
-const count = (n) => n + (n === 1 ? ' track' : ' tracks');
+const count = (n) => plural('tracks', n);
 let data,
     library,
     route = 'library',
@@ -34,7 +34,7 @@ function glyph(name, filled) {
 function run(action) {
     return Promise.resolve()
         .then(action)
-        .catch((error) => toast(error.message || 'Something went wrong'));
+        .catch((error) => toast(error.message || tr('common.error')));
 }
 function button(label, symbol, cls, action, only = false) {
     const node = el('button', cls, symbol ? glyph(symbol) : null, only ? null : label);
@@ -52,19 +52,27 @@ const heading = (title, action) => el('div', 'bar', el('h2', '', title), action)
 function toast(message) {
     const node = $('output');
     if (dialog.open) dialog.append(node);
+    else if (sourcesWindow.open) sourcesWindow.append(node);
     else document.body.append(node);
     node.hidden = false;
     node.textContent = message;
     clearTimeout(notice);
     notice = setTimeout(() => (node.hidden = true), 3600);
 }
+dialog.addEventListener('close', () => {
+    if (!dialog.open) cancelSignIn?.();
+});
 function closeSheet() {
+    closePicker();
+    cancelSignIn?.();
     if (dialog.open) dialog.close();
 }
 function sheet(title, ...content) {
+    closePicker();
+    cancelSignIn?.();
     if ($('output', dialog)) document.body.append($('output', dialog));
     dialog.replaceChildren(
-        el('header', '', el('h2', '', title), circle('Close', 'close', closeSheet)),
+        el('header', '', el('h2', '', title), circle(tr('common.close'), 'close', closeSheet)),
         ...content.filter((item) => item != null),
     );
     if (!dialog.open) dialog.showModal();
@@ -87,13 +95,31 @@ async function api(path, body) {
                   body: JSON.stringify(body),
               },
     );
-    if (!response.ok) throw new Error((await response.text()).slice(0, 160) || 'Request failed');
+    if (!response.ok)
+        throw new Error(hostText((await response.text()).slice(0, 160) || tr('common.request')));
     return response.json();
 }
-function change(op, payload = {}) {
+function change(op, payload = {}, owner = null) {
+    if (!owner && (op === 'play' || op === 'clear')) startingStation = null;
     const promise = changes.then(async () => {
+        if (owner && owner !== (op === 'play' ? startingStation : station)) return;
+        if (op === 'options') payload = { options: { ...options(), ...payload.patch } };
         const result = await api('change', { op, ...payload });
+        if (result.play || op === 'clear') {
+            stationEvent('skipped', seconds);
+            if (sleepUntil === -1) setSleep(0);
+        }
+        if (op === 'play' || op === 'clear') station = owner;
+
         library = result.library;
+        if (op === 'options') theme();
+        if (
+            op === 'played' &&
+            !options().no_history &&
+            ['stats', 'history', 'artists', 'artist'].includes(route)
+        )
+            refreshListening();
+        if (op === 'played' && route === 'panel') drawBlocks();
         if (result.play) run(() => startTrack());
         if (!['progress', 'played'].includes(op)) {
             drawPlayer();
@@ -105,11 +131,29 @@ function change(op, payload = {}) {
 }
 async function refresh() {
     await changes;
+    const initial = !data;
     data = await api('state');
     library = data.library;
+    applyLanguage();
     theme();
     drawPlayer();
+    if (initial && options().start) route = options().start;
     navigate(route, argument);
+    if (sourcesWindow.open) repaintSources?.();
+}
+function snowfall() {
+    const layer = el('div', 'snowfall');
+    layer.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 32; i++) {
+        const flake = glyph('snow');
+        const duration = 12 + Math.random() * 14;
+        flake.style.left = ((i * 13) % 32 + Math.random()) * 100 / 32 + '%';
+        flake.style.width = 9 + Math.random() * 12 + 'px';
+        flake.style.animationDuration = duration + 's';
+        flake.style.animationDelay = -Math.random() * duration + 's';
+        layer.append(flake);
+    }
+    document.body.append(layer);
 }
 function theme() {
     const root = document.documentElement;
@@ -117,6 +161,17 @@ function theme() {
         library.mode === 'dark' ||
         ((!library.mode || library.mode === 'system') && matchMedia('(prefers-color-scheme: dark)').matches);
     root.classList.toggle('dark', dark);
+    for (const key of ['black', 'round_art', 'compact', 'reduced_motion'])
+        root.classList.toggle(key, !!options()[key]);
+    for (const list of $$('.tracks')) list.classList.toggle('track-grid', !options().compact);
+    const snow = $('.snowfall');
+    if (options().hide_snow || options().reduced_motion) snow?.remove();
+    else if (!snow) snowfall();
+    syncColors();
+}
+function staticAccent() {
+    const root = document.documentElement;
+    const dark = root.classList.contains('dark');
     const color = library.accent;
     if (/^#[0-9a-f]{6}$/i.test(color)) {
         const mix = (base, amount) => 'color-mix(in srgb,' + color + ' ' + amount + '%, ' + base + ')';
@@ -132,20 +187,26 @@ function nav() {
     mark.alt = '';
     brand.prepend(mark);
     const links = [
-        ['library', 'Library', 'library'],
-        ['search', 'Search', 'search'],
+        ['library', tr('nav.library'), 'library'],
+        ['search', tr('nav.search'), 'search'],
     ];
-    for (const p of data.plugins.filter(active)) {
-        if (p.manifest.screen)
-            links.push(['ext/' + p.manifest.id, p.manifest.screen, p.manifest.live ? 'air' : 'plugin']);
-    }
-    links.push(['settings', 'Settings', 'settings']);
+    const destinations = data.plugins.filter((p) => active(p) && p.manifest.screen);
+    if (destinations.length === 1 && data.plugins.length <= 6) {
+        const m = destinations[0].manifest;
+        links.push(['ext/' + m.id, m.screen, m.live ? 'air' : 'plugin']);
+    } else if (data.plugins.length) links.push(['sources', tr('plugin.sources'), 'plugin']);
+    links.push(['settings', tr('nav.settings'), 'settings']);
     $('nav').replaceChildren(
         brand,
         ...links.map(([id, name, symbol]) => {
-            const item = button(name, null, '', () => navigate(id));
+            const item = button(name, null, '', () => (id === 'sources' ? openSources() : navigate(id)));
             item.prepend(el('span', '', glyph(symbol)));
-            if (id === route || (route === 'collection' && id === 'library'))
+            if (
+                id === route ||
+                (id === 'sources' && route.startsWith('ext/')) ||
+                (['collection', 'artist', ...libraryPages].includes(route) && id === 'library') ||
+                (settingsPages.includes(route) && id === 'settings')
+            )
                 item.setAttribute('aria-current', 'page');
             return item;
         }),
@@ -154,6 +215,8 @@ function nav() {
 function navigate(id, arg) {
     clearTimeout(searchTimer);
     closeSheet();
+    if (id === 'search' && arg?.source) filter = arg.source;
+    else if (id === 'search' && options().device_search) filter = 'device';
     route = id;
     argument = arg;
     nav();
@@ -162,20 +225,51 @@ function navigate(id, arg) {
     main.scrollTop = 0;
     if (id === 'library') home();
     else if (id === 'settings') settings();
+    else if (id === 'artists') artistsScreen();
+    else if (id === 'artist') artistScreen(arg);
+    else if (id === 'history') historyScreen();
+    else if (id === 'stats') statsScreen();
+    else if (id === 'appearance') appearanceScreen();
+    else if (id === 'playback') playbackScreen();
+    else if (id === 'privacy') privacyScreen();
     else if (id === 'collection') collection(arg);
     else if (id === 'search') search();
+    else if (id === 'panel') panelScreen(arg);
     else if (id === 'action') {
-        header(arg.p.manifest.action, [], true);
-        feed(screen, arg.p, { kind: 'action', track: arg.track });
+        header(arg.p.manifest.action, [trackLayout()], true);
+        const list = el('div');
+        screen.append(list);
+        feed(list, arg.p, { kind: 'action', track: arg.track });
     } else {
         const p = source(id.slice(4));
         if (!p || !active(p)) return navigate('library');
-        header(p.manifest.screen, [circle('Settings', 'settings', () => configure(p), 'tonal')]);
-        feed(screen, p, { kind: 'section' });
+        const m = p.manifest;
+        const buttons = [circle(tr('nav.settings'), 'settings', () => configure(p), 'tonal')];
+        if (m.screen || m.section) buttons.unshift(trackLayout());
+        if (m.search)
+            buttons.unshift(
+                circle(tr('nav.search'), 'search', () => navigate('search', { source: m.id }), 'tonal'),
+            );
+        header(m.screen || m.name, buttons, arg?.from ? () => navigate(arg.from, arg.previous) : true);
+        if (m.station) {
+            screen.append(stationCard(p));
+            drawStations();
+        }
+        if (m.screen || m.section) {
+            const list = el('div');
+            screen.append(list);
+            feed(list, p, { kind: 'section' });
+        }
     }
 }
 window.playerBack = () => {
-    if (dialog.open) closeSheet();
+    if (picker.open) closePicker();
+    else if (dialog.open) closeSheet();
+    else if (sourcesWindow.open) sourcesWindow.close();
+    else if (route === 'panel' || (route.startsWith('ext/') && argument?.from))
+        navigate(argument.from, argument.previous);
+    else if (settingsPages.includes(route)) navigate(argument?.from || 'settings');
+    else if (route === 'artist') navigate(argument.from || 'artists', argument.previous);
     else if (route !== 'library') navigate('library');
     else return false;
     return true;
@@ -188,7 +282,16 @@ function header(title, buttons = [], back = false) {
             el(
                 'div',
                 'line',
-                back ? circle('Back', 'back', () => navigate('library'), 'soft') : null,
+                back
+                    ? circle(
+                          tr('common.back'),
+                          'back',
+                          typeof back === 'function'
+                              ? back
+                              : () => navigate(back === true ? 'library' : back),
+                          'soft',
+                      )
+                    : null,
                 el('h1', '', title),
             ),
             actions(...buttons),
@@ -198,7 +301,7 @@ function header(title, buttons = [], back = false) {
 function cover(track, extra = '') {
     const kind = track ? [...track.title].reduce((n, c) => n + c.charCodeAt(0), 0) % 3 : 0;
     const node = el('span', 'cover c' + kind + ' ' + extra, glyph('music'));
-    if (track?.cover) {
+    if (track?.cover && !options().hide_art) {
         const img = el('img');
         img.alt = '';
         img.loading = 'lazy';
@@ -244,33 +347,53 @@ function tile(kind, title, tracks) {
     );
     return node;
 }
-const addFiles = () => button('Add music', 'upload', 'tonal', () => $('#files').click());
+const addFiles = () => button(tr('library.import'), 'upload', 'tonal', () => $('#files').click());
 function home() {
-    header('Library', [addFiles(), button('New playlist', 'plus', 'primary', () => newPlaylist())]);
+    screen.classList.add('home');
+    header(tr('nav.library'), [
+        addFiles(),
+        button(tr('library.playlist'), 'plus', 'primary', () => newPlaylist()),
+    ]);
+    const stations = data.plugins.filter(
+        (p) => p.enabled && p.manifest.station && p.status !== 'Unsupported API',
+    );
+    for (const p of stations.slice(0, 3)) screen.append(stationCard(p));
+    drawStations();
     screen.append(
         el(
             'div',
             'tiles',
-            tile('like', 'Favorites', library.favorites),
-            tile('device', 'On this device', data.device),
+            tile('like', tr('library.favorites'), library.favorites),
+            tile('device', tr('library.device'), data.device),
         ),
     );
+    screen.append(libraryLinks());
+    const extra = extensions('library');
+    if (extra) screen.append(extra);
+    if (data.plugins.length) screen.append(sourceLink());
     const albums = Object.entries(library.playlists);
     if (albums.length)
         screen.append(
-            heading('Playlists'),
+            heading(tr('library.playlists')),
             el('div', 'albums', ...albums.map(([name, tracks]) => tile('custom', name, tracks))),
         );
-    if (library.recent.length) screen.append(heading('Recently played'), cards(library.recent));
-    for (const p of data.plugins.filter(active)) {
-        if (!p.manifest.section) continue;
+    if (library.recent.length && !options().hide_recent)
+        screen.append(heading(tr('library.recent')), cards(library.recent));
+    for (const p of data.plugins
+        .filter((p) => active(p) && p.manifest.section && !options().hide_feeds)
+        .slice(0, 3)) {
         const node = el('div');
         screen.append(heading(p.manifest.section), node);
         feed(node, p, { kind: 'section' }, true);
     }
-    const available = data.plugins.filter((p) => p.manifest.search && !active(p));
+    const available = data.plugins.filter(
+        (p) => p.enabled && p.manifest.search && !p.manifest.station && !active(p),
+    );
     if (available.length)
-        screen.append(heading('Connect music'), el('div', 'rows', ...available.map(pluginRow)));
+        screen.append(
+            heading(tr('library.connect')),
+            el('div', 'rows', ...available.slice(0, 3).map(pluginRow)),
+        );
 }
 function cards(tracks) {
     return el(
@@ -278,47 +401,67 @@ function cards(tracks) {
         'rail',
         ...tracks.slice(0, 20).map((t, index) => {
             const card = button(t.title, null, 'card', () => change('play', { tracks, index }), true);
-            card.append(cover(t), meta(t.title, t.artist));
+            card.append(cover(t), meta(t.title, artistLabel(t)));
             return card;
         }),
     );
 }
 function newPlaylist(track) {
     const input = el('input');
-    input.placeholder = 'Playlist name';
+    input.placeholder = tr('library.name');
     input.maxLength = 80;
-    const create = button('Create', 'plus', 'primary', async () => {
+    const create = button(tr('library.create'), 'plus', 'primary', async () => {
         const name = input.value.trim();
         if (!name) return input.focus();
         await change('create', { name });
         if (track) await change('add', { name, track });
         closeSheet();
         if (route === 'library') navigate(route);
-        toast('Created ' + name);
+        toast(tr('library.created', { name }));
     });
     input.onkeydown = (e) => {
         if (e.key === 'Enter') create.click();
     };
-    sheet('New playlist', input, actions(create));
+    sheet(tr('library.playlist'), input, actions(create));
     input.focus();
+}
+function trackLayout() {
+    const item = circle('', null, toggleLayout, 'soft track-layout');
+    async function toggleLayout() {
+        item.disabled = true;
+        try {
+            await saveOptions({ compact: !options().compact });
+            render();
+        } finally {
+            item.disabled = false;
+        }
+    }
+    function render() {
+        const compact = options().compact;
+        item.title = compact ? tr('library.grid') : tr('library.list');
+        item.setAttribute('aria-label', item.title);
+        item.replaceChildren(glyph(compact ? 'grid' : 'list'));
+    }
+    render();
+    return item;
 }
 function collection({ kind, title }) {
     const tracks =
         kind === 'like' ? library.favorites : kind === 'device' ? data.device : library.playlists[title];
-    const controls = [];
-    if (kind === 'device') controls.push(addFiles());
+    const controls = tracks.length ? [trackLayout()] : [];
+    if (kind === 'device' && tracks.length) controls.push(addFiles());
     if (kind === 'custom')
         controls.push(
             circle(
-                'Delete playlist',
+                tr('library.delete'),
                 'trash',
                 () => {
                     sheet(
-                        'Delete playlist?',
+                        tr('library.confirm'),
                         hint(title),
                         actions(
-                            button('Cancel', null, '', closeSheet),
-                            button('Delete', 'trash', 'primary', async () => {
+                            button(tr('common.cancel'), null, '', closeSheet),
+                            button(tr('common.delete'), 'trash', 'primary', async () => {
                                 await change('delete', { name: title });
                                 navigate('library');
                             }),
@@ -329,7 +472,9 @@ function collection({ kind, title }) {
             ),
         );
     if (tracks.length)
-        controls.push(button('Play all', 'play', 'primary', () => change('play', { tracks, index: 0 })));
+        controls.push(
+            button(tr('library.play'), 'play', 'primary', () => change('play', { tracks, index: 0 })),
+        );
     header(title, controls, true);
     if (tracks.length) screen.append(rows(tracks));
     else
@@ -340,14 +485,14 @@ function collection({ kind, title }) {
                 glyph(kind === 'like' ? 'favorite' : 'music'),
                 hint(
                     kind === 'like'
-                        ? 'Tap the heart on a track to save it here.'
+                        ? tr('library.emptyLikes')
                         : kind === 'device'
-                          ? 'Add music files from this device.'
-                          : 'Open a track menu to add music to this playlist.',
+                          ? tr('library.emptyDevice')
+                          : tr('library.emptyList'),
                 ),
                 kind === 'device'
                     ? addFiles()
-                    : button('Search music', 'search', 'primary', () => navigate('search')),
+                    : button(tr('library.search'), 'search', 'primary', () => navigate('search')),
             ),
         );
 }
@@ -362,7 +507,7 @@ function favorite(t) {
 function heart(t) {
     const on = favorite(t);
     const b = circle(
-        on ? 'Remove favorite' : 'Add favorite',
+        on ? tr('track.unlike') : tr('track.like'),
         'favorite',
         async () => {
             await change('favorite', { track: t });
@@ -384,7 +529,7 @@ function markCurrent() {
         const liked = favorite(JSON.parse(b.dataset.favorite));
         if (String(liked) === b.getAttribute('aria-pressed')) continue;
         b.setAttribute('aria-pressed', String(liked));
-        b.title = liked ? 'Remove favorite' : 'Add favorite';
+        b.title = liked ? tr('track.unlike') : tr('track.like');
         b.setAttribute('aria-label', b.title);
         b.classList.toggle('active', liked);
         b.innerHTML = icon('favorite', liked);
@@ -393,7 +538,7 @@ function markCurrent() {
 function rows(tracks, queue = false) {
     return el(
         'div',
-        'rows',
+        queue ? 'rows' : options().compact ? 'rows tracks' : 'rows tracks track-grid',
         ...tracks.map((t, index) => {
             const info = button(
                 t.title,
@@ -409,16 +554,26 @@ function rows(tracks, queue = false) {
                 },
                 true,
             );
-            info.append(cover(t), meta(t.title, t.artist));
+            const linked = artistName(t);
+            info.append(cover(t), meta(t.title, linked ? '' : artistLabel(t)));
+            const details = linked ? el('div', 'track-main', info, artistCredit(t)) : info;
             const provider = source(t.source)?.manifest;
             const node = el(
                 'div',
                 'row' + (same(t, current()) ? ' current' : ''),
-                info,
-                el('span', 'source', provider?.name || (t.source === 'device' ? 'Device' : t.source)),
-                el('time', '', provider?.live ? 'Live' : t.duration ? clock(t.duration) : ''),
+                details,
+                el(
+                    'span',
+                    'track-origin',
+                    el(
+                        'span',
+                        'source',
+                        provider?.name || (t.source === 'device' ? tr('search.device') : t.source),
+                    ),
+                    el('time', '', provider?.live ? tr('player.live') : t.duration ? clock(t.duration) : ''),
+                ),
                 heart(t),
-                circle('More', 'more', () => trackMenu(t)),
+                circle(tr('common.more'), 'more', () => trackMenu(t)),
             );
             node.dataset.id = JSON.stringify(mediaId(t));
             return node;
@@ -432,42 +587,43 @@ function trackMenu(track) {
             return task();
         });
     const options = [
-        option('Add to queue', 'queue', async () => {
+        option(tr('track.enqueue'), 'queue', async () => {
             await change('enqueue', { track });
-            toast('Added to queue');
+            toast(tr('track.queued'));
         }),
-        option('Save to playlist', 'plus', () =>
+        option(tr('track.save'), 'plus', () =>
             sheet(
-                'Save to playlist',
-                option('New playlist', 'plus', () => newPlaylist(track)),
+                tr('track.save'),
+                option(tr('library.playlist'), 'plus', () => newPlaylist(track)),
                 ...Object.keys(library.playlists).map((name) =>
                     option(name, 'library', async () => {
                         await change('add', { name, track });
                         if (['library', 'collection'].includes(route)) navigate(route, argument);
-                        toast('Added to ' + name);
+                        toast(tr('library.added', { name }));
                     }),
                 ),
             ),
         ),
     ];
+    if (artistName(track)) options.push(option(tr('track.artist'), 'artists', () => openArtist(track)));
     if (route === 'collection' && argument.kind === 'custom')
         options.push(
-            option('Remove from playlist', 'trash', async () => {
+            option(tr('track.remove'), 'trash', async () => {
                 await change('remove', { name: argument.title, id: mediaId(track) });
                 navigate(route, argument);
             }),
         );
     if (data.plugins.some((p) => active(p) && p.manifest.lyrics) && !source(track.source)?.manifest.live)
-        options.push(option('Lyrics', 'lyrics', () => lyrics(track)));
+        options.push(option(tr('track.lyrics'), 'lyrics', () => lyrics(track)));
     const owner = source(track.source);
     if (owner && active(owner) && owner.manifest.likes) {
         options.push(
             option(
-                (favorite(track) ? 'Like on ' : 'Unlike on ') + owner.manifest.name,
+                tr(favorite(track) ? 'track.mirrorOn' : 'track.mirrorOff', { name: owner.manifest.name }),
                 'favorite',
                 async () => {
                     await api('mirror', { id: mediaId(track), liked: favorite(track) });
-                    toast('Updated on ' + owner.manifest.name);
+                    toast(tr('track.synced', { name: owner.manifest.name }));
                 },
             ),
         );
@@ -479,20 +635,26 @@ function trackMenu(track) {
                     navigate('action', { p, track }),
                 ),
             );
-    sheet(track.title, ...options);
+    sheet(track.title, ...options, ...extensionButtons('track'));
 }
-async function feed(node, p, query, rail = false) {
-    const target = el('div', '', hint('Loading…'));
+async function feed(node, p, query, rail = false, accept = null) {
+    const target = el('div', '', hint(tr('common.loading')));
     node.replaceChildren(target);
     let list = [];
     async function load(cursor) {
         try {
             const page = await api('list', { ...query, source: p.manifest.id, cursor });
-            list = list.concat(page.tracks);
-            if (!list.length) return target.replaceChildren(hint('No tracks found'));
-            target.replaceChildren(rail ? cards(list) : rows(list));
+            if (accept) {
+                const seen = new Set(list.map(identity));
+                for (const t of page.tracks)
+                    if (accept(t) && !seen.has(identity(t))) {
+                        seen.add(identity(t));
+                        list.push(t);
+                    }
+            } else list = list.concat(page.tracks);
+            target.replaceChildren(!list.length ? hint(tr('search.empty')) : rail ? cards(list) : rows(list));
             if (page.next && !rail && page.tracks.length) {
-                const more = button('More', null, 'tonal', () => {
+                const more = button(tr('common.more'), null, 'tonal', () => {
                     more.disabled = true;
                     return load(page.next);
                 });
@@ -503,8 +665,8 @@ async function feed(node, p, query, rail = false) {
                 el(
                     'div',
                     'line',
-                    hint(p.manifest.name + ' is unavailable'),
-                    button('Retry', null, 'soft', () => feed(node, p, query, rail)),
+                    hint(tr('plugin.unavailable', { name: p.manifest.name })),
+                    button(tr('common.retry'), null, 'soft', () => feed(node, p, query, rail, accept)),
                 ),
             );
         }
@@ -512,46 +674,75 @@ async function feed(node, p, query, rail = false) {
     await load(null);
 }
 function search() {
-    header('Search');
+    header(tr('nav.search'), [trackLayout()]);
     const input = el('input');
     input.type = 'search';
-    input.placeholder = 'Tracks and artists';
+    input.placeholder = tr('search.placeholder');
     input.value = searchText;
     const filters = el('div', 'filters'),
         results = el('div');
-    screen.append(input, filters, results);
+    screen.append(el('div', 'pinned-search', input, filters), results);
     const services = data.plugins.filter((p) => active(p) && p.manifest.search);
     const items = [
-        ['', 'All'],
-        ['device', 'Device'],
+        ['', tr('search.all')],
+        ['device', tr('search.device')],
         ...services.map((p) => [p.manifest.id, p.manifest.name]),
     ];
     if (!items.some(([id]) => id === filter)) filter = '';
     function update() {
         clearTimeout(searchTimer);
         filters.replaceChildren(
-            ...items.map(([id, name]) =>
+            ...items.slice(0, services.length > 3 ? 2 : items.length).map(([id, name]) =>
                 button(name, id === filter ? 'check' : null, id === filter ? 'picked' : 'soft', () => {
                     filter = id;
                     update();
                 }),
             ),
         );
+        if (services.length > 3) {
+            const selected = source(filter);
+            filters.append(
+                button(
+                    selected?.manifest.name || tr('plugin.sources'),
+                    'plugin',
+                    selected ? 'picked' : 'soft',
+                    () =>
+                        openSources(
+                            (p) => {
+                                filter = p.manifest.id;
+                                update();
+                            },
+                            (p) => active(p) && p.manifest.search,
+                        ),
+                ),
+            );
+        }
         const term = searchText.trim();
         results.replaceChildren();
         const match = (t) => (t.title + ' ' + t.artist).toLowerCase().includes(term.toLowerCase());
         if (!filter || filter === 'device') {
             const local = data.device.filter(match);
-            if (local.length) results.append(heading('On this device'), rows(local));
+            if (local.length) results.append(heading(tr('library.device')), rows(local));
         }
-        if (term)
-            for (const p of services.filter((p) => !filter || p.manifest.id === filter)) {
-                const node = el('div');
-                results.append(heading(p.manifest.name), node);
-                feed(node, p, { kind: 'search', term });
+        if (term) {
+            const pending = services.filter((p) => !filter || p.manifest.id === filter);
+            function batch() {
+                for (const p of pending.splice(0, 4)) {
+                    const node = el('div');
+                    results.append(heading(p.manifest.name), node);
+                    feed(node, p, { kind: 'search', term });
+                }
+                if (pending.length) {
+                    const more = button(tr('sources.more'), 'plus', 'tonal', () => {
+                        more.remove();
+                        batch();
+                    });
+                    results.append(more);
+                }
             }
-        if (!results.children.length)
-            results.append(hint(term ? 'No matches' : 'Type a title or artist to search your sources.'));
+            batch();
+        }
+        if (!results.children.length) results.append(hint(term ? tr('search.none') : tr('search.prompt')));
     }
     input.oninput = () => {
         searchText = input.value;
@@ -573,77 +764,147 @@ function pluginRow(p) {
     node.append(
         el('span', 'cover', glyph(m.live ? 'air' : m.lyrics ? 'lyrics' : 'plugin')),
         meta(m.name, m.description),
-        el('small', active(p) ? 'active' : '', p.status),
+        el('small', active(p) ? 'active' : '', hostText(p.status)),
         glyph('right'),
     );
     return node;
 }
-function settings() {
-    header('Settings');
-    const choices = ['system', 'light', 'dark'];
-    async function apply(mode, accent) {
-        await change('appearance', { mode, accent });
-        theme();
-        navigate('settings');
+async function updatePlugin(p, enabled, forget = false, values = {}, sign_out = false) {
+    const source = p.manifest.id;
+    const info = await api('settings', { source, enabled, forget, values, sign_out });
+    disconnectStation(source);
+    if (current()?.source === source) stopPlayback();
+    return localizePlugin(info);
+}
+function pluginSetting(p) {
+    const m = p.manifest;
+    const details = button(m.name, null, 'info', () => configure(p), true);
+    const status = el('small');
+    status.setAttribute('aria-live', 'polite');
+    details.append(
+        el('span', 'cover', glyph(m.live ? 'air' : m.lyrics ? 'lyrics' : 'plugin')),
+        el('span', 'meta', el('b', '', m.name), status),
+        glyph('settings'),
+    );
+    const control = button(m.name, null, 'plugin-switch', togglePlugin, true);
+    control.setAttribute('role', 'switch');
+    control.append(el('span', 'switch-track', el('span', 'switch-thumb', glyph('check'))));
+    const launch = circle(tr('sources.open', { name: m.name }), 'right', () => openSource(p), 'tonal');
+    const row = el('div', 'row plugin-setting', details, launch, control);
+    function render() {
+        launch.hidden = !(active(p) && (m.screen || m.station || m.section || m.search));
+        control.setAttribute('aria-checked', String(p.enabled));
+        control.title = tr(p.enabled ? 'plugin.disableName' : 'plugin.enableName', { name: m.name });
+        status.textContent = active(p) && p.account ? p.account : hostText(p.status);
+        status.classList.toggle('active', active(p));
+        row.classList.toggle('off', !p.enabled);
     }
-    const groupMode = group(
-        ...choices.map((m) =>
-            button(
-                m[0].toUpperCase() + m.slice(1),
-                null,
-                m === (library.mode || 'system') ? 'picked' : 'soft',
-                () => apply(m, library.accent),
-            ),
+    async function togglePlugin() {
+        if (control.getAttribute('aria-busy') === 'true') return;
+        const enabled = !p.enabled;
+        control.setAttribute('aria-busy', 'true');
+        details.disabled = true;
+        status.textContent = enabled ? tr('plugin.enabling') : tr('plugin.disabling');
+        try {
+            const info = await updatePlugin(p, enabled);
+            if (!row.isConnected) return refresh();
+            Object.assign(p, info);
+            if (
+                route.startsWith('ext/') ||
+                route === 'panel' ||
+                route === 'library' ||
+                route === 'search' ||
+                route === 'settings'
+            )
+                navigate(route, argument);
+            else nav();
+            repaintSources?.();
+        } finally {
+            details.disabled = false;
+            control.removeAttribute('aria-busy');
+            render();
+        }
+    }
+    render();
+    return row;
+}
+function settings() {
+    header(tr('nav.settings'));
+    screen.append(
+        settingsLinks(),
+        languageChoice(),
+        heading(
+            tr('plugin.title'),
+            button(tr('plugin.add'), 'plus', 'primary', () => $('#module-file').click()),
         ),
     );
-    const swatches = el('div', 'swatches');
-    const colors = [
-        ['Wavedot', ''],
-        ['Ocean', '#2f6fed'],
-        ['Teal', '#008572'],
-        ['Rose', '#ce3964'],
-        ...data.plugins
-            .filter((p) => active(p) && p.manifest.accent)
-            .map((p) => [p.manifest.name, p.manifest.accent]),
-    ];
-    for (const [label, color] of colors) {
-        if (color && !/^#[0-9a-f]{6}$/i.test(color)) continue;
-        const b = circle(label, color === library.accent ? 'check' : null, () =>
-            apply(library.mode || 'system', color),
-        );
-        b.style.setProperty('--color', color || '#6247d6');
-        swatches.append(b);
-    }
-    screen.append(heading('Appearance'), groupMode, heading('Accent'), swatches, heading('Plugins'));
-    for (const [title, group] of [
-        ['Sources', data.plugins.filter((p) => !p.manifest.lyrics)],
-        ['Lyrics', data.plugins.filter((p) => p.manifest.lyrics)],
-    ]) {
-        if (group.length) screen.append(heading(title), el('div', 'rows', ...group.map(pluginRow)));
-    }
-    if (!data.plugins.length)
-        screen.append(hint('This build has no bundled plugins. Local music is available.'));
+    screen.append(sourceLink());
+    const extra = extensions('settings');
+    if (extra) screen.append(extra);
+    if (!data.plugins.length) screen.append(hint(tr('plugin.empty')));
 }
-function configure(p) {
+function sourceLink() {
+    const b = button(tr('plugin.sources'), null, 'source-link', () => openSources(), true);
+    b.append(
+        glyph('plugin'),
+        el('b', '', tr('plugin.sources')),
+        el(
+            'small',
+            '',
+            tr('sources.count', {
+                n: data.plugins.filter((p) => p.enabled).length,
+                total: data.plugins.length,
+            }),
+        ),
+        glyph('right'),
+    );
+    return b;
+}
+function configure(p, tuning = false) {
     const m = p.manifest;
     const inputs = new Map();
-    const nodes = [hint(m.description + ' · ' + m.version), el('p', '', p.status)];
-    for (const f of m.fields) {
-        const input = el(f.choices.length ? 'select' : 'input');
-        input.autocomplete = 'off';
-        if (f.choices.length)
-            for (const choice of f.choices) {
-                const option = el('option', '', choice);
-                option.value = choice;
-                option.selected = p.values[f.key] === choice;
-                input.append(option);
-            }
-        else {
-            input.type = f.secret ? 'password' : 'text';
-            input.value = p.values[f.key] || '';
-            if (f.secret)
-                input.placeholder = p.provided.includes(f.key) ? 'Set for this session' : 'Session only';
+    const nodes = tuning ? [] : [hint(m.description + ' · ' + m.version), el('p', '', hostText(p.status))];
+    const login = m.device_login;
+    const fields =
+        login && !p.account ? [] : m.fields.filter((f) => f.key !== login?.field && (!tuning || f.tuning));
+    if (p.mix && tuning) {
+        const catalogs = data.plugins
+            .filter((p) => active(p) && p.manifest.discovery)
+            .map((p) => p.manifest.name);
+        nodes.push(
+            hint(m.description),
+            hint(catalogs.length ? tr('mix.catalog', { names: catalogs.join(', ') }) : tr('mix.none')),
+        );
+    }
+    if (p.installed) nodes.push(modulePermissions(p.installed));
+    if (login && !tuning) {
+        if (p.account) {
+            nodes.push(el('p', 'account', tr('login.account', { name: p.account })));
+            nodes.push(
+                button(tr('login.out'), null, 'soft', async () => {
+                    await updatePlugin(p, p.enabled, false, {}, true);
+                    await refresh();
+                    toast(tr('login.signedOut'));
+                }),
+            );
+        } else if (p.enabled) {
+            nodes.push(button(tr('login.in'), null, 'primary', () => signIn(p)));
         }
+    }
+    for (const f of fields) {
+        if (f.choices.length) {
+            const values = f.choices.map((value) => [value, f.labels?.[value] || value]);
+            const input = choiceField(f.label, values, p.values[f.key]);
+            inputs.set(f.key, input);
+            nodes.push(input);
+            continue;
+        }
+        const input = el('input');
+        input.autocomplete = 'off';
+        input.type = f.secret ? 'password' : 'text';
+        input.value = p.values[f.key] || '';
+        if (f.secret)
+            input.placeholder = p.provided.includes(f.key) ? tr('plugin.sessionSet') : tr('plugin.session');
         inputs.set(f.key, input);
         nodes.push(el('label', '', el('span', '', f.label), input));
     }
@@ -651,41 +912,55 @@ function configure(p) {
         const values = save
             ? Object.fromEntries([...inputs].map(([key, input]) => [key, input.value.trim()]))
             : {};
-        const info = await api('settings', { source: m.id, enabled, forget, values });
-        if (current()?.source === m.id) stopPlayback();
+        const info = await updatePlugin(p, enabled, forget, values);
         closeSheet();
         await refresh();
-        if (enabled && !active(info)) toast(info.status);
-        if (enabled && active(info) && m.likes && save) await importLikes(info);
+        if (enabled && !active(info)) toast(hostText(info.status));
+        if (enabled && active(info) && m.likes && save && !login && !tuning) await importLikes(info);
     }
-    if (m.fields.some((f) => f.secret))
+    if (tuning) {
         nodes.push(
-            hint('Secrets stay in memory until you quit. Saving imports liked tracks when available.'),
+            actions(
+                button(tr('common.cancel'), null, 'soft', closeSheet),
+                button(tr('player.play'), 'play', 'primary', async () => {
+                    await update(true, false, true);
+                    const provider = source(m.id);
+                    if (active(provider)) await startStation(provider);
+                }),
+            ),
         );
+        return sheet(m.station, ...nodes);
+    }
+    if (fields.some((f) => f.secret)) nodes.push(hint(tr('plugin.secret')));
     if (m.likes && active(p))
         nodes.push(
-            button('Import favorites', 'favorite', 'tonal', () => {
+            button(tr('plugin.import'), 'favorite', 'tonal', () => {
                 closeSheet();
                 return importLikes(p);
             }),
         );
     nodes.push(
         actions(
-            p.provided.length ? button('Forget', null, '', () => update(false, true)) : null,
-            button(p.enabled ? 'Disable' : 'Enable', null, 'soft', () => update(!p.enabled)),
-            m.fields.length
-                ? button('Save & enable', 'check', 'primary', () => update(true, false, true))
+            p.installed ? button(tr('common.remove'), 'trash', '', () => removeModule(p.installed)) : null,
+            p.provided.length && !login
+                ? button(tr('plugin.forget'), null, '', () => update(false, true))
+                : null,
+            button(p.enabled ? tr('plugin.off') : tr('plugin.on'), null, 'soft', () => update(!p.enabled)),
+            fields.length
+                ? button(login && p.enabled ? tr('common.save') : tr('plugin.save'), 'check', 'primary', () =>
+                      update(true, false, true),
+                  )
                 : null,
         ),
     );
     sheet(m.name, ...nodes);
 }
 async function importLikes(p) {
-    toast('Importing favorites…');
+    toast(tr('plugin.importing'));
     const page = await api('list', { kind: 'likes', source: p.manifest.id });
     await change('import', { tracks: page.tracks });
     navigate(route, argument);
-    toast('Imported ' + count(page.tracks.length));
+    toast(tr('plugin.imported', { tracks: count(page.tracks.length) }));
 }
 $('#files').onchange = () =>
     run(async () => {
@@ -695,7 +970,7 @@ $('#files').onchange = () =>
         if (!files.length) return;
         let added = 0;
         for (const file of files) {
-            toast('Adding ' + file.name);
+            toast(tr('library.adding', { name: file.name }));
             const result = await fetch('files?name=' + encodeURIComponent(file.name), {
                 method: 'POST',
                 body: file,
@@ -704,16 +979,17 @@ $('#files').onchange = () =>
             if (result.ok) added++;
         }
         await refresh();
-        navigate('collection', { kind: 'device', title: 'On this device' });
-        toast('Added ' + added + ' of ' + files.length + ' files');
+        navigate('collection', { kind: 'device', title: tr('library.device') });
+        toast(tr('library.files', { done: added, total: files.length }));
     });
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => library && theme());
 document.addEventListener('keydown', (e) => {
-    if (dialog.open || e.target.matches('input,button,select')) return;
+    if (dialog.open || picker.open || sourcesWindow.open) return;
+    if (e.key === 'Escape') return window.playerBack();
+    if (e.target.matches('input,button')) return;
     if (e.code === 'Space') {
         e.preventDefault();
         run(toggle);
     }
-    if (e.key === 'Escape') window.playerBack();
 });
-run(refresh);
+run(startClient);

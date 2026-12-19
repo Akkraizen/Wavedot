@@ -1,13 +1,24 @@
+mod login;
 mod manifest;
+mod station;
 mod stream;
 
 pub use anyhow::{anyhow, bail, ensure, Context as ErrorContext, Result};
 pub use async_trait::async_trait;
-pub use manifest::{Field, Manifest, API_VERSION};
+pub use login::{DeviceCode, DeviceLogin, LoginResult};
+pub use manifest::{Block, Field, Manifest, Panel, Slot, API_VERSION};
 pub use reqwest::{self, Url};
 pub use serde_json::{json, Value};
+pub use station::{PlaybackEvent, Station};
 pub use std::collections::BTreeMap;
 pub use stream::Stream;
+#[cfg(feature = "time")]
+pub fn utc_timestamp() -> Result<String> {
+    let format = time::macros::format_description!(
+        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
+    );
+    Ok(time::OffsetDateTime::now_utc().format(format)?)
+}
 pub use wavedot_model::{MediaId, Track};
 #[cfg(feature = "crypto")]
 pub use {aes, base64, ctr, hex, hmac, sha2};
@@ -45,6 +56,21 @@ impl Page {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum MixScope {
+    Library,
+    Discovery,
+}
+
+pub struct MixInput<'a> {
+    pub candidates: &'a [Track],
+    pub library_count: usize,
+    pub favorites: &'a [Track],
+    pub recent: &'a [Track],
+    pub round: u64,
+    pub seed: u64,
+}
+
 pub enum Query<'a> {
     Search(&'a str),
     Section,
@@ -56,12 +82,40 @@ pub enum Query<'a> {
 pub trait Plugin: Send + Sync {
     fn manifest(&self) -> Manifest;
 
+    fn locales(&self) -> &'static [(&'static str, &'static str)] {
+        &[]
+    }
+
     async fn load(&self, _ctx: &Context) -> Result<()> {
         Ok(())
     }
 
+    async fn start_login(&self, _ctx: &Context, _device_id: &str) -> Result<DeviceCode> {
+        bail!("Device login unavailable")
+    }
+
+    async fn poll_login(&self, _ctx: &Context, _code: &str) -> Result<LoginResult> {
+        bail!("Device login unavailable")
+    }
+
     async fn list(&self, _ctx: &Context, _query: Query<'_>, _cursor: Option<&str>) -> Result<Page> {
         bail!("Listing unavailable")
+    }
+
+    async fn panel(&self, _ctx: &Context, _id: &str, _cursor: Option<&str>) -> Result<Page> {
+        bail!("Panel unavailable")
+    }
+
+    fn mix_scope(&self, _ctx: &Context) -> Option<MixScope> {
+        None
+    }
+
+    async fn recommend(&self, _ctx: &Context, _input: MixInput<'_>) -> Result<Vec<MediaId>> {
+        bail!("Recommendations unavailable")
+    }
+
+    fn station(&self, _recent: &[Track]) -> Result<Box<dyn Station>> {
+        bail!("Station unavailable")
     }
 
     async fn resolve(&self, _ctx: &Context, _key: &str) -> Result<Stream> {

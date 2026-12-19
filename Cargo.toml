@@ -38,6 +38,7 @@ hmac = "0.12"
 aes = "0.8"
 ctr = "0.9"
 md5 = "0.8"
+time = { version = "0.3", features = ["formatting", "macros"] }
 
 [patch.crates-io]
 wavedot-plugin-api = { path = "core/plugin-api" }

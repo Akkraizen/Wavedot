@@ -11,6 +11,7 @@ serde_json.workspace = true
 reqwest.workspace = true
 async-trait.workspace = true
 anyhow.workspace = true
+time = { workspace = true, optional = true }
 hex = { workspace = true, optional = true }
 aes = { workspace = true, optional = true }
 ctr = { workspace = true, optional = true }

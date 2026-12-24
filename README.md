@@ -99,16 +99,18 @@ ln -s "$PWD/target/release/wavedot" "$HOME/.local/bin/wavedot"
 
 Data lives under the platform local data directory in `space.wavedot.riir`. On Linux this normally resolves to `~/.local/share/space.wavedot.riir`.
 
-### Slint prototype
+### Slint client
 
-`client/native` draws its own window with Slint and plays audio without a WebView. It lists the app's music directory, or the folder passed as an argument, including subfolders.
+`client/native` draws the whole interface with Slint and plays audio without a WebView. It uses the same host, plugins and translations as the main client, including search, playlists, history, stats, stations, lyrics, sign-in and themes.
 
 ```sh
 cargo run -p wavedot-native
 cargo run -p wavedot-native -- ~/Music
 ```
 
-It reads tags and embedded covers and plays MP3, FLAC, AAC and ALAC in M4A, Vorbis and WAV. Opus is not supported yet. Linux builds also need the ALSA and Fontconfig development packages. Plugins, favorites, playlists, search and translations are not part of the prototype, and it never writes to the library.
+The optional argument adds a folder, with its subfolders, to the device list for that run. The client shares its data directory with the WebView client, so close one before opening the other.
+
+It plays MP3, FLAC, AAC and ALAC in M4A, Vorbis and WAV from files and streams. Opus is not supported yet. Linux builds also need the ALSA and Fontconfig development packages, and file dialogs use the desktop portal. Media keys and Android are not covered.
 
 ## Android
 

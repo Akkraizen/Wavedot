@@ -1,0 +1,332 @@
+import { Theme, Words } from "theme.slint";
+import { Cover, Glyph, Meta, Round, Seekbar, Tap } from "controls.slint";
+
+export global Player {
+    in property <bool> available;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> cover;
+    in property <int> tint;
+    in property <bool> linked;
+    in property <bool> liked;
+    in property <bool> playing;
+    in property <bool> loading;
+    in property <bool> live;
+    in property <bool> seekable;
+    in property <float> progress;
+    in property <string> elapsed;
+    in property <string> total;
+    in property <bool> shuffled;
+    in property <bool> station;
+    in property <int> repeat;
+    in property <float> volume: 1;
+    in property <bool> sleeping;
+    callback toggle;
+    callback next;
+    callback previous;
+    callback seek(float);
+    callback shuffle;
+    callback cycle;
+    callback louder(float);
+    callback mute;
+    callback like;
+    callback more;
+    callback queue;
+    callback now;
+    callback artist-page;
+    callback sleep;
+}
+
+export component Transport inherits HorizontalLayout {
+    spacing: 4px;
+    alignment: center;
+    height: 54px;
+    VerticalLayout {
+        alignment: center;
+        Round {
+            icon: "shuffle";
+            label: Words.get("player.shuffle", Words.revision);
+            active: Player.shuffled;
+            enabled: Player.available && !Player.station;
+            clicked => { Player.shuffle(); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Round {
+            icon: "previous";
+            label: Words.get("player.previous", Words.revision);
+            enabled: Player.available;
+            clicked => { Player.previous(); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Round {
+            kind: "primary";
+            width: 76px;
+            height: 52px;
+            border-radius: self.pressed ? 13px : Player.playing ? 16px : 26px;
+            icon: Player.loading ? "close" : Player.playing ? "pause" : "play";
+            label: Words.get(Player.loading ? "player.cancel" : Player.playing ? "player.pause" : "player.play", Words.revision);
+            enabled: Player.available;
+            clicked => { Player.toggle(); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Round {
+            icon: "next";
+            label: Words.get("player.next", Words.revision);
+            enabled: Player.available;
+            clicked => { Player.next(); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Round {
+            icon: "repeat";
+            label: Words.get(Player.repeat == 1 ? "player.repeatAll" : Player.repeat == 2 ? "player.repeatOne" : "player.repeatOff", Words.revision);
+            active: Player.repeat > 0;
+            badge: Player.repeat == 2 ? "1" : "";
+            enabled: Player.available;
+            clicked => { Player.cycle(); }
+        }
+    }
+}
+
+export component Timeline inherits HorizontalLayout {
+    spacing: 12px;
+    height: 32px;
+    Text {
+        min-width: 38px;
+        text: Player.elapsed;
+        color: Theme.muted;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+    Seekbar {
+        horizontal-stretch: 1;
+        label: Words.get("player.seek", Words.revision);
+        enabled: Player.seekable;
+        value: Player.progress;
+        step: 0.02;
+        waving: Player.playing && Player.seekable;
+        moved(value) => { Player.seek(value); }
+    }
+    Text {
+        min-width: 38px;
+        text: Player.total;
+        color: Theme.muted;
+        font-size: 12px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+export component Footer inherits Rectangle {
+    in property <bool> narrow;
+    height: 104px;
+    background: Theme.panel;
+
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.high;
+    }
+
+    HorizontalLayout {
+        x: 0;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 22px;
+
+        HorizontalLayout {
+            horizontal-stretch: 10;
+            preferred-width: 0px;
+            min-width: 0px;
+            spacing: 4px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                info := Tap {
+                    height: 62px;
+                    border-radius: 18px;
+                    label: Words.get("player.now", Words.revision);
+                    clicked => { Player.now(); }
+                    HorizontalLayout {
+                        padding: 4px;
+                        spacing: 14px;
+                        VerticalLayout {
+                            alignment: center;
+                            Cover {
+                                width: 52px;
+                                height: 52px;
+                                source: Player.cover;
+                                tint: Player.tint;
+                                grow: info.hover;
+                            }
+                        }
+                        Meta {
+                            title: Player.title;
+                            detail: Player.artist;
+                        }
+                    }
+                }
+            }
+            if Player.available && !root.narrow: VerticalLayout {
+                alignment: center;
+                Round {
+                    icon: "favorite";
+                    filled: Player.liked;
+                    active: Player.liked;
+                    label: Words.get(Player.liked ? "track.unlike" : "track.like", Words.revision);
+                    clicked => { Player.like(); }
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: root.narrow ? 4 : 14;
+            preferred-width: 0px;
+            min-width: 290px;
+            padding-top: 10px;
+            padding-bottom: 6px;
+            alignment: center;
+            Transport { }
+            Timeline { }
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: root.narrow ? 0 : 10;
+            preferred-width: 0px;
+            min-width: root.narrow ? 96px : 0px;
+            alignment: end;
+            spacing: 2px;
+            VerticalLayout {
+                alignment: center;
+                Round {
+                    icon: "queue";
+                    label: Words.get("player.queue", Words.revision);
+                    clicked => { Player.queue(); }
+                }
+            }
+            if Player.available: VerticalLayout {
+                alignment: center;
+                Round {
+                    icon: "more";
+                    label: Words.get("player.options", Words.revision);
+                    clicked => { Player.more(); }
+                }
+            }
+            if !root.narrow: VerticalLayout {
+                alignment: center;
+                Round {
+                    icon: Player.volume > 0 ? "volume" : "muted";
+                    label: Words.get(Player.volume > 0 ? "player.mute" : "player.unmute", Words.revision);
+                    clicked => { Player.mute(); }
+                }
+            }
+            if !root.narrow: VerticalLayout {
+                alignment: center;
+                Seekbar {
+                    width: 110px;
+                    live: true;
+                    label: Words.get("player.volume", Words.revision);
+                    value: Player.volume;
+                    moved(value) => { Player.louder(value); }
+                }
+            }
+        }
+    }
+}
+
+export component NowPlaying inherits VerticalLayout {
+    spacing: 16px;
+    HorizontalLayout {
+        alignment: center;
+        Cover {
+            width: 260px;
+            height: 260px;
+            radius: 72px;
+            source: Player.cover;
+            tint: Player.tint;
+        }
+    }
+    Text {
+        text: Player.title;
+        color: Theme.text;
+        font-size: 22px;
+        font-weight: 610;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    credit := Tap {
+        enabled: Player.linked;
+        border-radius: 6px;
+        label: Player.artist;
+        clicked => { Player.artist-page(); }
+        Text {
+            text: Player.artist;
+            color: Player.linked ? Theme.accent : Theme.muted;
+            font-size: 14px;
+            horizontal-alignment: center;
+            overflow: elide;
+            width: parent.width;
+        }
+        height: 24px;
+    }
+    Timeline { }
+    Transport { }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 4px;
+        Round {
+            icon: "favorite";
+            filled: Player.liked;
+            active: Player.liked;
+            label: Words.get(Player.liked ? "track.unlike" : "track.like", Words.revision);
+            clicked => { Player.like(); }
+        }
+        Round {
+            icon: "queue";
+            label: Words.get("player.queue", Words.revision);
+            clicked => { Player.queue(); }
+        }
+        Round {
+            icon: "moon";
+            active: Player.sleeping;
+            label: Words.get("timer.title", Words.revision);
+            clicked => { Player.sleep(); }
+        }
+        Round {
+            icon: "more";
+            label: Words.get("common.more", Words.revision);
+            clicked => { Player.more(); }
+        }
+    }
+}
+
+export component PanelPlayer inherits Rectangle {
+    border-radius: 28px;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            Cover {
+                width: 52px;
+                height: 52px;
+                source: Player.cover;
+                tint: Player.tint;
+            }
+            Meta {
+                title: Player.title;
+                detail: Player.artist;
+            }
+        }
+        Transport { }
+        Timeline { }
+    }
+}

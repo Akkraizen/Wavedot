@@ -1,0 +1,1432 @@
+import { Theme, Bridge, Covers } from "theme.slint";
+import { Block, Item, TrackItem } from "model.slint";
+import { Cover, Field, Glyph, Meta, Pill, Round, Tap, Toggle } from "controls.slint";
+import { NowPlaying, PanelPlayer, Timeline, Transport } from "player.slint";
+
+component Buttons inherits FlexboxLayout {
+    in property <[Item]> items;
+    in property <bool> trailing;
+    spacing: 8px;
+    flex-wrap: wrap;
+    cross-axis-alignment: center;
+    alignment: root.trailing ? LayoutAlignment.end : LayoutAlignment.start;
+    for item in root.items: Rectangle {
+        height: 46px;
+        width: item.kind == "round" ? 46px : pill.preferred-width;
+        pill := Pill {
+            visible: item.kind != "round";
+            width: 100%;
+            label: item.label;
+            icon: item.icon;
+            kind: item.detail;
+            enabled: !item.disabled && item.kind != "round";
+            clicked => { Bridge.act(item.action, "", ""); }
+        }
+        if item.kind == "round": Round {
+            icon: item.icon;
+            label: item.label;
+            kind: item.detail;
+            enabled: !item.disabled;
+            clicked => { Bridge.act(item.action, "", ""); }
+        }
+    }
+}
+
+component Header inherits HorizontalLayout {
+    in property <Block> block;
+    spacing: 14px;
+    padding-bottom: 12px;
+    if root.block.on: VerticalLayout {
+        alignment: center;
+        Round {
+            icon: "back";
+            kind: "soft";
+            label: root.block.detail;
+            clicked => { Bridge.act(root.block.action, "", ""); }
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.block.title;
+        color: Theme.text;
+        font-size: Theme.slim ? 34px : 44px;
+        font-weight: 640;
+        letter-spacing: -2px;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    if root.block.items.length > 0: VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: center;
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            alignment: end;
+            spacing: 8px;
+            for item in root.block.items: VerticalLayout {
+                if item.kind == "round": Round {
+                    icon: item.icon;
+                    label: item.label;
+                    kind: item.detail;
+                    clicked => { Bridge.act(item.action, "", ""); }
+                }
+                if item.kind != "round": Pill {
+                    icon: item.icon;
+                    label: item.label;
+                    kind: item.detail;
+                    clicked => { Bridge.act(item.action, "", ""); }
+                }
+            }
+        }
+    }
+}
+
+component Heading inherits HorizontalLayout {
+    in property <Block> block;
+    spacing: 12px;
+    padding-top: 22px;
+    padding-bottom: 6px;
+    Text {
+        horizontal-stretch: 1;
+        text: root.block.title;
+        color: Theme.text;
+        font-size: 27px;
+        font-weight: 630;
+        letter-spacing: -1px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    for item in root.block.items: Pill {
+        icon: item.icon;
+        label: item.label;
+        kind: item.detail;
+        clicked => { Bridge.act(item.action, "", ""); }
+    }
+}
+
+component StationCard inherits Rectangle {
+    in property <Block> block;
+    property <color> surface: block.secret ? Theme.mint : Theme.tone;
+    property <color> ink: block.secret ? Theme.pine : Theme.text;
+    height: 108px;
+    border-radius: 34px;
+    background: play.hover ? Theme.lift(root.surface) : root.surface;
+    clip: true;
+    animate background { duration: Theme.quick; }
+
+    bars := Rectangle {
+        x: root.width * (Theme.slim ? 0.6 : 0.42);
+        width: root.width * (Theme.slim ? 0.3 : 0.48);
+        height: 100%;
+        for index in 36: Rectangle {
+            property <float> level: 0.12 + 0.76 * pow(sin(index * 180deg * 3 / 35), 2) * (0.62 + 0.38 * cos(index * 21.77deg));
+            property <float> beat: (root.block.on || root.block.busy) && Theme.motion ? 0.88 + 0.37 * sin(animation-tick() / 1200ms * 180deg + index * 13deg) : 1;
+            x: index * bars.width / 36;
+            width: bars.width / 36 * 0.62;
+            height: root.height * self.level * self.beat;
+            border-radius: self.width / 2;
+            background: index > 11 && index < 25 ? Theme.pine : Theme.accent;
+            opacity: 0.62 * min(1, index / 9) * min(1, (36 - index) / 5);
+        }
+    }
+
+    play := Tap {
+        border-radius: 34px;
+        label: root.block.value;
+        clicked => { Bridge.act(root.block.action, "", ""); }
+    }
+
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 20px;
+        spacing: 18px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 66px;
+                height: 66px;
+                border-radius: root.block.on ? 20px : 33px;
+                background: root.block.secret ? Theme.pine : Theme.accent;
+                animate border-radius { duration: Theme.slow; easing: ease-out; }
+                Glyph {
+                    width: 30px;
+                    height: 30px;
+                    name: root.block.icon;
+                    color: root.block.secret ? Theme.mint : Theme.on-accent;
+                }
+            }
+        }
+        Meta {
+            title: root.block.title;
+            detail: root.block.detail;
+            size: Theme.slim ? 22px : 30px;
+            color: root.ink;
+            soft: root.ink;
+        }
+        if root.block.second > 0: VerticalLayout {
+            alignment: center;
+            Round {
+                icon: "tune";
+                label: root.block.key;
+                surface: Theme.base;
+                ink: Theme.accent;
+                clicked => { Bridge.act(root.block.second, "", ""); }
+            }
+        }
+    }
+}
+
+component Vinyl inherits Rectangle {
+    in property <bool> heart;
+    if !root.heart: Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: self.width / 2;
+        background: #11453f;
+        for index in 14: Rectangle {
+            width: root.width * (0.4 + index * 0.04);
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: #63d2b970;
+        }
+        Rectangle {
+            width: 37%;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: #f3e998;
+        }
+        Rectangle {
+            width: 9%;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: #124b42;
+        }
+    }
+    if root.heart: Rectangle {
+        width: 100%;
+        height: 100%;
+        for tone[index] in [#9674ff, #f0c4ff, #ad7deb, #fa96be, #ffdfeb]: Path {
+            width: root.width * (1 - index * 0.17);
+            height: self.width;
+            viewbox-width: 200;
+            viewbox-height: 200;
+            commands: "M100 183C79 166 4 120 4 63C4 11 66 -4 100 42C134 -4 196 11 196 63C196 120 121 166 100 183Z";
+            fill: tone;
+        }
+    }
+}
+
+component Tile inherits Tap {
+    in property <Item> item;
+    property <bool> like: item.kind == "like";
+    property <color> surface: item.kind == "like" ? Theme.accent : item.kind == "device" ? Theme.mint : Theme.panel;
+    property <color> ink: item.kind == "like" ? Theme.on-accent : item.kind == "device" ? Theme.pine : Theme.text;
+    border-radius: item.kind == "custom" ? 25px : 34px;
+    background: root.hover ? Theme.lift(root.surface) : root.surface;
+    clip: true;
+    label: item.label;
+    clicked => { Bridge.act(root.item.action, "", ""); }
+    animate background { duration: Theme.quick; }
+
+    if root.item.kind != "custom": Vinyl {
+        heart: root.like;
+        width: (Theme.slim ? root.width * 0.54 : root.height * 1.1) * (root.hover && Theme.motion ? 1.09 : 1);
+        height: self.width;
+        x: root.width - self.width * 0.92;
+        y: Theme.slim ? root.height - self.height * 0.8 : root.height * 0.1;
+        animate width { duration: Theme.slow; easing: ease-out; }
+    }
+    if root.item.kind == "custom": Cover {
+        width: root.height * 0.7;
+        height: self.width;
+        x: root.width - self.width - 14px;
+        y: 14px;
+        radius: root.height * 0.18;
+        source: root.item.cover;
+        tint: root.item.tint;
+        grow: root.hover;
+    }
+    Rectangle {
+        x: 18px;
+        y: root.item.kind == "custom" ? root.height - self.height - 14px : 22px;
+        width: root.item.kind == "custom" ? root.width - 36px : Theme.slim ? root.width - 30px : root.width * 0.6;
+        height: words.preferred-height + (root.item.kind == "custom" ? 12px : 0px);
+        border-radius: 16px;
+        background: root.item.kind == "custom" ? root.background : transparent;
+        words := VerticalLayout {
+            padding: root.item.kind == "custom" ? 6px : 0px;
+            Text {
+                text: root.item.label;
+                color: root.ink;
+                font-size: root.item.kind == "custom" ? 20px : Theme.slim ? 21px : 28px;
+                font-weight: 650;
+                letter-spacing: -1px;
+                overflow: elide;
+                wrap: root.item.kind == "custom" ? no-wrap : word-wrap;
+            }
+            Text {
+                text: root.item.detail;
+                color: root.ink;
+                font-size: 14px;
+            }
+        }
+    }
+    if root.item.kind != "custom": Rectangle {
+        x: 22px;
+        y: root.height - 68px;
+        width: 46px;
+        height: 46px;
+        border-radius: 23px;
+        background: root.like ? Theme.tone : Theme.base;
+        Glyph {
+            name: "right";
+            color: root.like ? Theme.accent : Theme.pine;
+            x: (parent.width - self.width) / 2 + (root.hover && Theme.motion ? 3px : 0px);
+            animate x { duration: Theme.slow; easing: ease-out-back; }
+        }
+    }
+}
+
+component Tiles inherits HorizontalLayout {
+    in property <Block> block;
+    spacing: 14px;
+    height: root.block.number * 1px;
+    for item in root.block.items: Tile {
+        item: item;
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        min-width: 0px;
+    }
+    for index in root.block.columns - root.block.items.length: Rectangle {
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        min-width: 0px;
+    }
+}
+
+component Links inherits HorizontalLayout {
+    in property <Block> block;
+    spacing: 8px;
+    height: 58px;
+    for item in root.block.items: link := Tap {
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        min-width: 0px;
+        border-radius: 20px;
+        label: item.label;
+        background: self.hover ? Theme.lift(Theme.panel) : Theme.panel;
+        animate background { duration: Theme.quick; }
+        clicked => { Bridge.act(item.action, "", ""); }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Glyph {
+                    name: item.icon;
+                    color: Theme.accent;
+                }
+            }
+            Text {
+                text: item.label;
+                color: Theme.text;
+                font-size: 16px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component SettingCard inherits Tap {
+    in property <Item> item;
+    border-radius: 26px;
+    label: item.label;
+    background: root.hover ? Theme.lift(Theme.panel) : Theme.panel;
+    animate background { duration: Theme.quick; }
+    clicked => { Bridge.act(root.item.action, "", ""); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        HorizontalLayout {
+            Cover {
+                width: 50px;
+                height: 50px;
+                icon: root.item.icon;
+                tint: root.item.tint;
+                grow: root.hover;
+            }
+            Rectangle { }
+            VerticalLayout {
+                alignment: center;
+                Glyph { name: "right"; width: 19px; height: 19px; }
+            }
+        }
+        Meta {
+            title: root.item.label;
+            detail: root.item.detail;
+            size: 18px;
+            wrapped: true;
+        }
+    }
+}
+
+component Line inherits Tap {
+    in property <Block> block;
+    in property <bool> sheet;
+    property <color> surface: block.kind == "timer" ? Theme.tone : sheet ? Theme.high : Theme.panel;
+    height: block.kind == "timer" ? 104px : block.kind == "preference" ? 78px : 64px;
+    border-radius: block.kind == "timer" ? 32px : block.kind == "link" ? 20px : 10px;
+    label: block.title;
+    checkable: block.kind == "preference";
+    checked: block.on;
+    enabled: !block.disabled;
+    background: root.hover ? Theme.lift(root.surface) : root.surface;
+    animate background { duration: Theme.quick; }
+    clicked => { Bridge.act(root.block.action, "", ""); }
+    HorizontalLayout {
+        padding-left: root.block.kind == "row" ? 8px : 18px;
+        padding-right: 16px;
+        spacing: 14px;
+        if root.block.value != "" && root.block.kind == "rank": Text {
+            text: root.block.value;
+            color: Theme.accent;
+            font-size: 16px;
+            font-weight: 600;
+            min-width: 24px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.block.icon != "" && (root.block.kind == "row" || root.block.kind == "rank"): VerticalLayout {
+            alignment: center;
+            Cover {
+                width: 48px;
+                height: 48px;
+                icon: root.block.icon;
+                source: root.block.cover;
+                tint: root.block.tint;
+                grow: root.hover;
+            }
+        }
+        if root.block.icon != "" && (root.block.kind == "link" || root.block.kind == "timer"): VerticalLayout {
+            alignment: center;
+            Glyph {
+                name: root.block.icon;
+                color: Theme.accent;
+                width: root.block.kind == "timer" ? 42px : 23px;
+                height: self.width;
+            }
+        }
+        Meta {
+            title: root.block.title;
+            detail: root.block.kind == "link" ? "" : root.block.detail;
+            size: root.block.kind == "timer" ? 18px : root.block.kind == "row" ? 15px : 16px;
+            wrapped: root.block.kind == "preference";
+        }
+        if root.block.kind == "link" && root.block.detail != "": Text {
+            text: root.block.detail;
+            color: Theme.muted;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        if root.block.kind == "row" && root.block.value != "": Text {
+            text: root.block.value;
+            color: root.block.on ? Theme.accent : Theme.muted;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        if root.block.kind == "rank": Text {
+            text: root.block.secret ? "" : round(root.block.number);
+            color: Theme.accent;
+            font-size: 16px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        if root.block.kind == "preference": VerticalLayout {
+            alignment: center;
+            Toggle { on: root.block.on; }
+        }
+        if root.block.kind != "preference": VerticalLayout {
+            alignment: center;
+            Glyph {
+                name: root.block.kind == "rank" && root.block.on ? "play" : "right";
+                width: 19px;
+                height: 19px;
+            }
+        }
+    }
+}
+
+component PluginRow inherits Rectangle {
+    in property <Block> block;
+    height: 68px;
+    border-radius: 10px;
+    background: info.hover ? Theme.lift(Theme.panel) : Theme.panel;
+    animate background { duration: Theme.quick; }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 12px;
+        spacing: 6px;
+        info := Tap {
+            horizontal-stretch: 1;
+            border-radius: 10px;
+            label: root.block.title;
+            enabled: !root.block.busy;
+            clicked => { Bridge.act(root.block.action, "open", ""); }
+            HorizontalLayout {
+                spacing: 14px;
+                VerticalLayout {
+                    alignment: center;
+                    Cover {
+                        width: 48px;
+                        height: 48px;
+                        icon: root.block.icon;
+                        opacity: root.block.on ? 1 : 0.6;
+                        grow: info.hover;
+                    }
+                }
+                Meta {
+                    title: root.block.title;
+                    detail: root.block.detail;
+                    soft: root.block.secret ? Theme.accent : Theme.muted;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    padding-right: 8px;
+                    Glyph { name: "settings"; width: 18px; height: 18px; color: Theme.muted; }
+                }
+            }
+        }
+        if root.block.second > 0: VerticalLayout {
+            alignment: center;
+            Round {
+                icon: "right";
+                kind: "tonal";
+                label: root.block.value;
+                clicked => { Bridge.act(root.block.second, "", ""); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Tap {
+                width: 64px;
+                height: 48px;
+                border-radius: 18px;
+                checkable: true;
+                checked: root.block.on;
+                label: root.block.title;
+                enabled: !root.block.busy;
+                opacity: root.block.busy ? 0.6 : 1;
+                clicked => { Bridge.act(root.block.action, "toggle", ""); }
+                Toggle { on: root.block.on; }
+            }
+        }
+    }
+}
+
+component TrackRow inherits Rectangle {
+    in property <TrackItem> track;
+    in property <bool> sheet;
+    property <color> surface: track.current ? Theme.tone : sheet ? Theme.high : Theme.panel;
+    height: 58px;
+    border-radius: 8px;
+    background: info.hover || heart.hover || more.hover ? Theme.lift(root.surface) : root.surface;
+    animate background { duration: Theme.quick; }
+
+    info := Tap {
+        border-radius: 8px;
+        label: root.track.title + ", " + root.track.artist;
+        clicked => { Bridge.act(root.track.action, "play", ""); }
+    }
+
+    HorizontalLayout {
+        x: 0;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            padding-right: 8px;
+            Cover {
+                width: 44px;
+                height: 44px;
+                source: root.track.cover;
+                tint: root.track.tint;
+                current: root.track.current;
+                grow: info.hover;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            Text {
+                text: root.track.title;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 610;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                alignment: start;
+                credit := Rectangle {
+                    height: 20px;
+                    name := Text {
+                        text: root.track.artist;
+                        color: root.track.linked ? Theme.accent : Theme.muted;
+                        font-size: 13px;
+                        overflow: elide;
+                        width: min(self.preferred-width, root.width * 0.5);
+                    }
+                    width: name.width;
+                    if root.track.linked: link := Tap {
+                        border-radius: 4px;
+                        label: root.track.artist;
+                        clicked => { Bridge.act(root.track.action, "artist", ""); }
+                        if link.hover: Rectangle {
+                            y: parent.height - 2px;
+                            height: 1px;
+                            background: Theme.accent;
+                        }
+                    }
+                }
+            }
+        }
+        if root.width > 620px: Text {
+            text: root.track.origin;
+            color: Theme.muted;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        if root.width > 460px: Text {
+            min-width: 44px;
+            text: root.track.time;
+            color: Theme.muted;
+            font-size: 13px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            heart := Round {
+                icon: "favorite";
+                filled: root.track.liked;
+                active: root.track.liked;
+                label: root.track.title;
+                clicked => { Bridge.act(root.track.action, "like", ""); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            more := Round {
+                icon: "more";
+                label: root.track.title;
+                clicked => { Bridge.act(root.track.action, "more", ""); }
+            }
+        }
+    }
+}
+
+component TrackCard inherits Rectangle {
+    in property <TrackItem> track;
+    property <color> shade: track.tint == 1 ? #134e4b : track.tint == 2 ? #68354e : #46366a;
+    property <color> sleeve: track.tint == 1 ? #72dfcb : track.tint == 2 ? #ffa9c8 : #bda4ff;
+    property <image> picture: track.cover == "" ? empty.source : Covers.get(track.cover, Covers.revision);
+    border-radius: 34px;
+    background: info.hover ? root.shade.darker(18%) : root.shade;
+    animate background { duration: Theme.quick; }
+
+    empty := Image { visible: false; }
+
+    art := Rectangle {
+        x: 0;
+        width: min(root.height * 1.1, root.width * 0.6);
+        height: 100%;
+        border-top-left-radius: 34px;
+        border-bottom-left-radius: 34px;
+        clip: true;
+        if root.picture.width > 0: Image {
+            width: 100%;
+            height: 100%;
+            source: root.picture;
+            image-fit: cover;
+        }
+        if root.picture.width == 0: Rectangle {
+            x: -root.height * 0.12;
+            width: root.height * 1.02;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: @radial-gradient(circle, #251c36 0%, #251c36 3%, root.sleeve 3.5%, root.sleeve 25%, #211d30 26%, #3b3549 100%);
+            for index in 9: Rectangle {
+                width: parent.width * (0.4 + index * 0.065);
+                height: self.width;
+                border-radius: self.width / 2;
+                border-width: 1px;
+                border-color: #ffffff1c;
+            }
+        }
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: @linear-gradient(90deg, root.background.transparentize(100%) 0%, root.background.transparentize(100%) 45%, root.background.transparentize(45%) 74%, root.background 100%);
+        }
+    }
+
+    info := Tap {
+        border-radius: 34px;
+        label: root.track.title + ", " + root.track.artist;
+        clicked => { Bridge.act(root.track.action, "play", ""); }
+    }
+
+    Rectangle {
+        border-radius: 34px;
+        border-width: root.track.current ? 3px : 0px;
+        border-color: Theme.accent;
+    }
+
+    VerticalLayout {
+        x: root.width * 0.48;
+        y: 20px;
+        width: root.width * 0.52 - 20px;
+        alignment: start;
+        spacing: 3px;
+        Rectangle {
+            height: min(title.preferred-height, 58px);
+            clip: true;
+            title := Text {
+                y: 0;
+                width: 100%;
+                text: root.track.title;
+                color: white;
+                font-size: 23px;
+                font-weight: 650;
+                letter-spacing: -0.8px;
+                wrap: word-wrap;
+                overflow: elide;
+                height: parent.height;
+            }
+        }
+        credit := Tap {
+            height: 24px;
+            enabled: root.track.linked;
+            border-radius: 6px;
+            label: root.track.artist;
+            clicked => { Bridge.act(root.track.action, "artist", ""); }
+            Text {
+                x: 0;
+                width: 100%;
+                text: root.track.artist;
+                color: #ffffffd9;
+                font-size: 15px;
+                overflow: elide;
+            }
+            if credit.hover: Rectangle {
+                y: parent.height - 2px;
+                height: 1px;
+                background: #ffffffa0;
+            }
+        }
+    }
+
+    Rectangle {
+        x: 16px;
+        y: root.height - self.height - 15px;
+        width: min(chip.preferred-width, root.width * 0.46);
+        height: 26px;
+        border-radius: 13px;
+        background: #100e1bb3;
+        chip := HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            Text {
+                text: root.track.origin;
+                color: white;
+                font-size: 12px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.track.time != "": Text {
+                text: root.track.time;
+                color: white;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    Round {
+        x: root.width - 112px;
+        y: root.height - 60px;
+        icon: "favorite";
+        filled: root.track.liked;
+        ink: root.track.liked ? #ffb7cb : white;
+        surface: #ffffff1c;
+        label: root.track.title;
+        clicked => { Bridge.act(root.track.action, "like", ""); }
+    }
+    Round {
+        x: root.width - 60px;
+        y: root.height - 60px;
+        icon: "more";
+        ink: white;
+        surface: #ffffff1c;
+        label: root.track.title;
+        clicked => { Bridge.act(root.track.action, "more", ""); }
+    }
+}
+
+component Cards inherits HorizontalLayout {
+    in property <Block> block;
+    spacing: 16px;
+    padding-bottom: 8px;
+    height: clamp((self.width - 16px) / self.block.columns / 2.25, 158px, 236px) + 8px;
+    for track in root.block.tracks: TrackCard {
+        track: track;
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        min-width: 0px;
+    }
+    if root.block.tracks.length < root.block.columns: Rectangle {
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        min-width: 0px;
+    }
+}
+
+component Rail inherits Rectangle {
+    in property <Block> block;
+    height: 238px;
+    flick := Flickable {
+        content-width: rail.preferred-width;
+        content-height: self.height;
+        rail := HorizontalLayout {
+            spacing: 14px;
+            for track[index] in root.block.tracks: card := Tap {
+                width: 170px;
+                border-radius: 26px;
+                label: track.title;
+                clicked => { Bridge.act(track.action, "play", ""); }
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    Cover {
+                        width: 170px;
+                        height: 170px;
+                        radius: mod(index, 3) == 1 ? 85px : 26px;
+                        source: track.cover;
+                        tint: track.tint;
+                        grow: card.hover;
+                    }
+                    Meta {
+                        title: track.title;
+                        detail: track.artist;
+                    }
+                }
+            }
+        }
+    }
+    if flick.content-x < 0px: Round {
+        x: 6px;
+        y: 62px;
+        icon: "back";
+        kind: "soft";
+        clicked => { flick.content-x = min(0px, flick.content-x + root.width * 0.8); }
+    }
+    if flick.content-x > root.width - flick.content-width: Round {
+        x: root.width - 52px;
+        y: 62px;
+        icon: "right";
+        kind: "soft";
+        clicked => { flick.content-x = max(root.width - flick.content-width, flick.content-x - root.width * 0.8); }
+    }
+}
+
+component Empty inherits Rectangle {
+    in property <Block> block;
+    border-radius: 30px;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 32px;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: center;
+            Glyph {
+                name: root.block.icon;
+                width: 48px;
+                height: 48px;
+                color: Theme.accent;
+            }
+        }
+        Text {
+            text: root.block.title;
+            color: Theme.muted;
+            font-size: 14px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+        for item in root.block.items: HorizontalLayout {
+            alignment: center;
+            Pill {
+                label: item.label;
+                icon: item.icon;
+                kind: item.detail;
+                clicked => { Bridge.act(item.action, "", ""); }
+            }
+        }
+    }
+}
+
+component Portrait inherits Rectangle {
+    in property <string> source;
+    in property <int> tint;
+    in property <string> initials;
+    in property <bool> squared;
+    property <image> picture: source == "" ? empty.source : Covers.get(source, Covers.revision);
+    border-radius: self.width * (root.squared ? 0.29 : 0.5);
+    background: Theme.tint(root.tint);
+    clip: true;
+    animate border-radius { duration: Theme.slow; easing: ease-out; }
+    empty := Image { visible: false; }
+    if root.picture.width == 0: Rectangle {
+        for index in 12: Rectangle {
+            x: root.width * 0.85 - self.width / 2;
+            y: root.height * 0.3 - self.height / 2;
+            width: root.width * (index + 1) * 0.16;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: Theme.ink(root.tint);
+            opacity: 0.2;
+        }
+        Text {
+            text: root.initials;
+            color: Theme.ink(root.tint);
+            font-size: root.width * 0.35;
+            font-weight: 740;
+        }
+    }
+    if root.picture.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: cover;
+    }
+}
+
+component Artists inherits HorizontalLayout {
+    in property <Block> block;
+    spacing: 14px;
+    padding-bottom: 12px;
+    for item in root.block.items: person := Tap {
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        min-width: 0px;
+        border-radius: 26px;
+        label: item.label;
+        clicked => { Bridge.act(item.action, "", ""); }
+        VerticalLayout {
+            spacing: 10px;
+            Portrait {
+                height: self.width;
+                source: item.cover;
+                tint: item.tint;
+                initials: item.icon;
+                squared: person.hover;
+            }
+            Meta {
+                title: item.label;
+                detail: item.detail;
+                centered: true;
+            }
+        }
+    }
+    for index in root.block.columns - root.block.items.length: Rectangle {
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        min-width: 0px;
+    }
+}
+
+component ArtistHero inherits Rectangle {
+    in property <Block> block;
+    border-radius: 36px;
+    background: Theme.tone;
+    HorizontalLayout {
+        padding: 28px;
+        spacing: 36px;
+        alignment: start;
+        Portrait {
+            width: 170px;
+            height: 170px;
+            source: root.block.cover;
+            tint: root.block.tint;
+            initials: root.block.icon;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            Text {
+                text: root.block.title;
+                color: Theme.text;
+                font-size: 28px;
+                font-weight: 630;
+            }
+            Text {
+                text: root.block.detail;
+                color: Theme.text;
+                font-size: 14px;
+            }
+            Rectangle { height: 10px; }
+            Pill {
+                label: root.block.value;
+                icon: "play";
+                kind: "primary";
+                clicked => { Bridge.act(root.block.action, "", ""); }
+            }
+        }
+    }
+}
+
+component StatsHero inherits Rectangle {
+    in property <Block> block;
+    height: 236px;
+    border-radius: 36px;
+    background: Theme.mint;
+    clip: true;
+    Vinyl {
+        width: 400px;
+        height: 400px;
+        x: root.width - 420px;
+        y: -70px;
+    }
+    VerticalLayout {
+        x: 44px;
+        width: root.width * 0.6;
+        alignment: center;
+        Text {
+            text: root.block.title;
+            color: Theme.pine;
+            font-size: 100px;
+            font-weight: 740;
+            letter-spacing: -6px;
+        }
+        Text {
+            text: root.block.value;
+            color: Theme.pine;
+            font-size: 28px;
+            font-weight: 700;
+        }
+        Text {
+            text: root.block.detail;
+            color: Theme.pine;
+            font-size: 14px;
+        }
+    }
+}
+
+component Preview inherits Rectangle {
+    in property <Block> block;
+    height: 116px;
+    border-radius: 32px;
+    background: Theme.tone;
+    HorizontalLayout {
+        padding: 18px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Vinyl {
+                width: 80px;
+                height: 80px;
+            }
+        }
+        Meta {
+            title: "Wavedot";
+            detail: root.block.title;
+            size: 32px;
+            color: Theme.accent;
+            soft: Theme.text;
+        }
+        VerticalLayout {
+            alignment: center;
+            Glyph {
+                name: "stats";
+                color: Theme.accent;
+                width: 66px;
+                height: 66px;
+            }
+        }
+    }
+}
+
+component Swatches inherits HorizontalLayout {
+    in property <Block> block;
+    spacing: 12px;
+    alignment: start;
+    padding: 4px;
+    for item in root.block.items: Rectangle {
+        width: 52px;
+        height: 52px;
+        border-radius: 26px;
+        border-width: item.on ? 2px : 0px;
+        border-color: Theme.text;
+        Round {
+            width: 42px;
+            height: 42px;
+            surface: item.color;
+            ink: white;
+            icon: item.on ? "check" : "";
+            label: item.label;
+            clicked => { Bridge.act(item.action, "", ""); }
+        }
+    }
+}
+
+component Choice inherits Tap {
+    in property <Block> block;
+    in property <bool> sheet;
+    property <color> surface: sheet ? Theme.high : Theme.panel;
+    height: 68px;
+    border-radius: 20px;
+    label: block.title + " · " + block.value;
+    enabled: !block.disabled;
+    background: root.hover ? Theme.lift(root.surface) : root.surface;
+    animate background { duration: Theme.quick; }
+    clicked => { Bridge.act(root.block.action, "", ""); }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 14px;
+        if root.block.icon != "": VerticalLayout {
+            alignment: center;
+            Cover {
+                width: 44px;
+                height: 44px;
+                icon: root.block.icon;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.block.title;
+                color: Theme.muted;
+                font-size: 13px;
+            }
+            Text {
+                text: root.block.value;
+                color: Theme.text;
+                font-size: 16px;
+                font-weight: 620;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 17px;
+                background: Theme.base;
+                Glyph {
+                    name: "down";
+                    width: 20px;
+                    height: 20px;
+                    color: Theme.accent;
+                    y: (parent.height - self.height) / 2 + (root.hover && Theme.motion ? 2px : 0px);
+                    animate y { duration: Theme.slow; easing: ease-out; }
+                }
+            }
+        }
+    }
+}
+
+component Option inherits Tap {
+    in property <Block> block;
+    border-radius: block.on ? 24px : 8px;
+    label: block.title;
+    background: block.on ? Theme.tone : root.hover ? Theme.high : Theme.base;
+    animate background { duration: Theme.quick; }
+    clicked => { Bridge.act(root.block.action, "", ""); }
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 16px;
+        spacing: 14px;
+        if root.block.icon != "": VerticalLayout {
+            alignment: center;
+            Glyph {
+                name: root.block.icon;
+                color: root.block.on ? Theme.accent : Theme.text;
+            }
+        }
+        Meta {
+            title: root.block.title;
+            detail: root.block.detail;
+            color: root.block.on ? Theme.accent : Theme.text;
+            wrapped: true;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                border-width: root.block.on ? 0px : 1.6px;
+                border-color: Theme.muted;
+                background: root.block.on ? Theme.accent : transparent;
+                if root.block.on: Glyph {
+                    name: "check";
+                    color: Theme.on-accent;
+                    width: 17px;
+                    height: 17px;
+                }
+            }
+        }
+    }
+}
+
+component MenuLine inherits Tap {
+    in property <Block> block;
+    height: 48px;
+    border-radius: 24px;
+    label: block.title;
+    background: root.hover ? Theme.high : transparent;
+    animate background { duration: Theme.quick; }
+    clicked => { Bridge.act(root.block.action, "", ""); }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Glyph { name: root.block.icon; }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.block.title;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Labelled inherits VerticalLayout {
+    in property <Block> block;
+    spacing: 6px;
+    padding-top: 6px;
+    if root.block.title != "": Text {
+        text: root.block.title;
+        color: Theme.text;
+        font-size: 14px;
+    }
+    Field {
+        key: root.block.key;
+        value: root.block.value;
+        placeholder: root.block.detail;
+        icon: root.block.icon;
+        secret: root.block.secret;
+        autofocus: root.block.on;
+        edited(value) => { Bridge.act(root.block.action, "edit", value); }
+        accepted(value) => { Bridge.act(root.block.action, "accept", value); }
+    }
+}
+
+component Code inherits VerticalLayout {
+    in property <Block> block;
+    spacing: 10px;
+    Rectangle {
+        height: root.block.on ? 78px : 30px;
+        border-radius: 22px;
+        background: root.block.on ? Theme.tone : transparent;
+        code := TextInput {
+            read-only: true;
+            text: root.block.title;
+            color: Theme.accent;
+            font-size: root.block.on ? 34px : 15px;
+            font-weight: root.block.on ? 700 : 400;
+            letter-spacing: root.block.on ? 3px : 0px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+        }
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        Pill {
+            label: root.block.detail;
+            kind: root.block.on ? "tonal" : "soft";
+            clicked => {
+                code.select-all();
+                code.copy();
+                code.clear-selection();
+                Bridge.act(root.block.action, "copied", "");
+            }
+        }
+        if root.block.second > 0: Pill {
+            label: root.block.value;
+            icon: "globe";
+            kind: "tonal";
+            clicked => { Bridge.act(root.block.second, "", ""); }
+        }
+    }
+}
+
+component Share inherits VerticalLayout {
+    in property <Block> block;
+    padding-bottom: 12px;
+    spacing: 8px;
+    HorizontalLayout {
+        Text {
+            horizontal-stretch: 1;
+            text: root.block.title;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        Text {
+            text: root.block.value;
+            color: Theme.text;
+            font-size: 14px;
+        }
+    }
+    meter := Rectangle {
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.high;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.block.number;
+            height: 100%;
+            border-radius: 8px;
+            background: root.block.tint == 1 ? Theme.pine : root.block.tint == 2 ? Theme.jam : Theme.accent;
+        }
+    }
+}
+
+component Lyric inherits Tap {
+    in property <Block> block;
+    border-radius: 12px;
+    label: block.title;
+    enabled: block.secret;
+    opacity: block.on ? 1 : root.hover ? 0.85 : 0.6;
+    animate opacity { duration: Theme.quick; }
+    clicked => { Bridge.act(root.block.action, "", ""); }
+    VerticalLayout {
+        padding: 8px;
+        Text {
+            text: root.block.title;
+            color: root.block.on ? Theme.accent : Theme.text;
+            font-size: 20px;
+            font-weight: 650;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component Check inherits Tap {
+    in property <Block> block;
+    height: 48px;
+    border-radius: 12px;
+    checkable: true;
+    checked: block.on;
+    label: block.title;
+    clicked => { Bridge.act(root.block.action, "", ""); }
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 7px;
+                border-width: root.block.on ? 0px : 2px;
+                border-color: Theme.muted;
+                background: root.block.on ? Theme.accent : transparent;
+                if root.block.on: Glyph {
+                    name: "check";
+                    color: Theme.on-accent;
+                    width: 17px;
+                    height: 17px;
+                }
+            }
+        }
+        Text {
+            text: root.block.title;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component BlockView inherits VerticalLayout {
+    in property <Block> block;
+    in property <bool> sheet;
+    property <string> kind: block.kind;
+    padding-bottom: kind == "track" || kind == "row" || kind == "rank" || kind == "preference" || kind == "plugin" || kind == "option" ? 3px : kind == "menu" || kind == "lyric" ? 0px : 10px;
+
+    if kind == "header": Header { block: root.block; }
+    if kind == "heading": Heading { block: root.block; }
+    if kind == "hint" || kind == "text" || kind == "strong" || kind == "mono": Text {
+        text: root.block.title;
+        color: kind == "hint" ? Theme.muted : kind == "mono" ? Theme.accent : Theme.text;
+        font-size: kind == "mono" ? 12px : 14px;
+        font-weight: kind == "strong" ? 700 : 450;
+        horizontal-alignment: root.block.on ? center : left;
+        wrap: kind == "mono" ? char-wrap : word-wrap;
+    }
+    if kind == "station": StationCard { block: root.block; }
+    if kind == "tiles": Tiles { block: root.block; }
+    if kind == "links": Links { block: root.block; }
+    if kind == "cards": HorizontalLayout {
+        spacing: 8px;
+        for item in root.block.items: SettingCard {
+            item: item;
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            min-width: 0px;
+        }
+    }
+    if kind == "buttons": Buttons {
+        items: root.block.items;
+        trailing: root.block.on;
+    }
+    if kind == "row" || kind == "link" || kind == "timer" || kind == "preference" || kind == "rank": Line {
+        block: root.block;
+        sheet: root.sheet;
+    }
+    if kind == "plugin": PluginRow { block: root.block; }
+    if kind == "track": TrackRow {
+        track: root.block.track;
+        sheet: root.sheet;
+    }
+    if kind == "pair": Cards { block: root.block; }
+    if kind == "rail": Rail { block: root.block; }
+    if kind == "empty": Empty { block: root.block; }
+    if kind == "artists": Artists { block: root.block; }
+    if kind == "artist-hero": ArtistHero { block: root.block; }
+    if kind == "stats-hero": StatsHero { block: root.block; }
+    if kind == "preview": Preview { block: root.block; }
+    if kind == "swatches": Swatches { block: root.block; }
+    if kind == "choice": Choice {
+        block: root.block;
+        sheet: root.sheet;
+    }
+    if kind == "option": Option { block: root.block; }
+    if kind == "menu": MenuLine { block: root.block; }
+    if kind == "field": Labelled { block: root.block; }
+    if kind == "code": Code { block: root.block; }
+    if kind == "share": Share { block: root.block; }
+    if kind == "lyric": Lyric { block: root.block; }
+    if kind == "check": Check { block: root.block; }
+    if kind == "now": NowPlaying { }
+    if kind == "player": PanelPlayer { }
+}

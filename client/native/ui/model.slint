@@ -1,0 +1,47 @@
+export struct TrackItem {
+    title: string,
+    artist: string,
+    origin: string,
+    time: string,
+    cover: string,
+    tint: int,
+    liked: bool,
+    current: bool,
+    linked: bool,
+    action: int,
+}
+
+export struct Item {
+    kind: string,
+    label: string,
+    detail: string,
+    icon: string,
+    cover: string,
+    tint: int,
+    on: bool,
+    disabled: bool,
+    color: color,
+    action: int,
+}
+
+export struct Block {
+    kind: string,
+    key: string,
+    title: string,
+    detail: string,
+    value: string,
+    icon: string,
+    cover: string,
+    tint: int,
+    on: bool,
+    busy: bool,
+    disabled: bool,
+    secret: bool,
+    number: float,
+    columns: int,
+    action: int,
+    second: int,
+    track: TrackItem,
+    items: [Item],
+    tracks: [TrackItem],
+}

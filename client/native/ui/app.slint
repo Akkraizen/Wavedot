@@ -1,297 +1,436 @@
-import { ListView } from "std-widgets.slint";
-import { Theme, Icons } from "theme.slint";
-import { Cover, IconButton, Seekbar } from "controls.slint";
+import { ListView, Palette } from "std-widgets.slint";
+import { Theme, Icons, Covers, Words, Bridge } from "theme.slint";
+import { Block, Item, TrackItem } from "model.slint";
+import { Glyph, Round, Tap } from "controls.slint";
+import { BlockView } from "blocks.slint";
+import { Footer, Player } from "player.slint";
 
-export struct Row {
-    title: string,
-    subtitle: string,
-    duration: string,
-    cover: image,
-}
+export { Theme, Icons, Covers, Words, Bridge, Player, Block, Item, TrackItem }
 
-component Meta inherits VerticalLayout {
-    in property <string> title;
-    in property <string> subtitle;
-    alignment: center;
-    horizontal-stretch: 1;
-    spacing: 2px;
-
-    Text {
-        text: root.title;
-        color: Theme.text;
-        font-size: 15px;
-        font-weight: 600;
-        overflow: elide;
-    }
-
-    if root.subtitle != "": Text {
-        text: root.subtitle;
-        color: Theme.muted;
-        font-size: 13px;
-        overflow: elide;
-    }
-}
-
-component TrackRow inherits Rectangle {
-    in property <Row> item;
-    in property <bool> current;
-    callback clicked;
-
-    height: 59px;
-    accessible-role: button;
-    accessible-label: root.item.title + ", " + root.item.subtitle;
-    accessible-action-default => { root.clicked(); }
-
+component Bar inherits Rectangle {
+    in-out property <length> offset;
+    in property <length> content;
+    property <length> page: root.height;
+    property <length> reach: max(1px, root.content - root.page);
+    property <length> size: max(44px, root.height * min(1, root.page / max(1px, root.content)));
+    property <length> grabbed;
+    width: 12px;
+    visible: root.content > root.page + 1px;
     Rectangle {
-        y: 0;
-        height: 56px;
-        border-radius: 6px;
-        background: root.current ? Theme.tone : area.has-hover ? Theme.hover : Theme.panel;
-        animate background { duration: 170ms; easing: ease-out; }
-
-        HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 16px;
-            spacing: 14px;
-
-            VerticalLayout {
-                alignment: center;
-                Cover {
-                    width: 42px;
-                    height: 42px;
-                    picture: root.item.cover;
-                    raised: root.current;
+        x: (root.width - self.width) / 2;
+        y: (root.height - root.size) * clamp(-root.offset / root.reach, 0, 1);
+        width: area.has-hover || area.pressed ? 8px : 6px;
+        height: root.size;
+        border-radius: self.width / 2;
+        background: area.pressed ? Theme.accent : Theme.accent.transparentize(area.has-hover ? 30% : 62%);
+        animate width, background { duration: Theme.quick; }
+    }
+    area := TouchArea {
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.grabbed = self.mouse-y - (root.height - root.size) * clamp(-root.offset / root.reach, 0, 1);
+                if root.grabbed < 0px || root.grabbed > root.size {
+                    root.grabbed = root.size / 2;
                 }
             }
-
-            Meta {
-                title: root.item.title;
-                subtitle: root.item.subtitle;
-            }
-
-            Text {
-                text: root.item.duration;
-                color: Theme.muted;
-                font-size: 13px;
-                vertical-alignment: center;
-            }
         }
-
-        area := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.clicked(); }
+        moved => {
+            root.offset = -root.reach * clamp((self.mouse-y - root.grabbed) / max(1px, root.height - root.size), 0, 1);
         }
     }
+}
+
+component Feed inherits Rectangle {
+    in property <[Block]> blocks;
+    in property <length> side;
+    in property <bool> sheet;
+    in property <int> page;
+    in property <int> reveal: -1;
+    in property <length> limit: 1200px;
+    property <length> inset: max(root.side, (root.width - root.limit) / 2);
+    changed page => { list.content-y = 0; }
+    list := ListView {
+        width: 100%;
+        height: 100%;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        for block in root.blocks: Rectangle {
+            view := BlockView {
+                x: root.inset;
+                width: root.width - 2 * root.inset;
+                block: block;
+                sheet: root.sheet;
+            }
+            height: view.preferred-height;
+        }
+    }
+    changed reveal => {
+        if root.reveal >= 0 {
+            list.ensure-row-visible(root.reveal, smooth);
+        }
+    }
+    Bar {
+        x: root.width - self.width - 2px;
+        height: 100%;
+        content: list.content-height;
+        offset <=> list.content-y;
+    }
+}
+
+component Snow inherits Rectangle {
+    clip: true;
+    for index in 26: Glyph {
+        property <float> life: mod(animation-tick() / 1ms + index * 1733, 12000 + mod(index * 911, 14000)) / (12000 + mod(index * 911, 14000));
+        name: "snow";
+        color: Theme.accent;
+        opacity: mod(index, 2) == 0 ? 0.26 : 0.15;
+        width: (9 + mod(index * 7, 12)) * 1px;
+        height: self.width;
+        x: (mod(index * 13, 26) + 0.5) / 26 * root.width + 30px * sin(self.life * 360deg) * (mod(index, 2) == 0 ? 1 : -1);
+        y: self.life * (root.height + 48px) - 24px;
+    }
+}
+
+component NavItem inherits Tap {
+    in property <Item> item;
+    height: 68px;
+    border-radius: 20px;
+    label: item.label;
+    clicked => { Bridge.act(root.item.action, "", ""); }
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.item.on ? 68px : 62px;
+                height: 38px;
+                border-radius: 19px;
+                background: root.item.on ? Theme.tone : root.hover ? Theme.high : transparent;
+                animate background, width { duration: Theme.slow; easing: ease-out; }
+                Glyph {
+                    name: root.item.icon;
+                    color: root.item.on ? Theme.accent : Theme.text;
+                }
+            }
+        }
+        Text {
+            text: root.item.label;
+            color: Theme.text;
+            font-size: 12px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component Sheet inherits Rectangle {
+    in property <string> title;
+    in property <[Block]> pinned;
+    in property <[Block]> blocks;
+    in property <[Item]> tools;
+    in property <bool> tall;
+    in property <int> page;
+    in property <int> reveal: -1;
+    in property <length> panel-width: 480px;
+    callback close;
+    background: #0f0b1c88;
+    TouchArea {
+        clicked => { root.close(); }
+        scroll-event(event) => { accept }
+    }
+    panel := Rectangle {
+        width: min(root.panel-width, root.width * 0.94);
+        height: root.tall ? root.height * 0.88 : min(root.height * 0.9, head.preferred-height + body.preferred-height);
+        border-radius: 34px;
+        background: Theme.panel;
+        clip: true;
+        accessible-role: groupbox;
+        accessible-label: root.title;
+        TouchArea { }
+        head := VerticalLayout {
+            y: 0;
+            height: self.preferred-height;
+            padding: 23px;
+            padding-bottom: 0px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: 26px;
+                    font-weight: 630;
+                    letter-spacing: -1px;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+                for item in root.tools: VerticalLayout {
+                    alignment: center;
+                    Round {
+                        icon: item.icon;
+                        label: item.label;
+                        kind: item.detail;
+                        clicked => { Bridge.act(item.action, "", ""); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Round {
+                        icon: "close";
+                        label: Words.get("common.close", Words.revision);
+                        clicked => { root.close(); }
+                    }
+                }
+            }
+            for block in root.pinned: BlockView {
+                block: block;
+                sheet: true;
+            }
+        }
+        if root.tall: Feed {
+            y: head.preferred-height;
+            width: 100%;
+            height: parent.height - self.y - 12px;
+            side: 23px;
+            sheet: true;
+            page: root.page;
+            reveal: root.reveal;
+            blocks: root.blocks;
+        }
+        flick := Flickable {
+            visible: !root.tall;
+            y: head.preferred-height;
+            width: 100%;
+            height: parent.height - self.y;
+            content-width: self.width;
+            content-height: body.preferred-height;
+            body := VerticalLayout {
+                y: 0;
+                width: 100%;
+                height: self.preferred-height;
+                padding: 23px;
+                padding-top: 8px;
+                for block in root.tall ? [] : root.blocks: BlockView {
+                    block: block;
+                    sheet: true;
+                }
+            }
+        }
+        if !root.tall && body.preferred-height > flick.height + 1px: Bar {
+            x: parent.width - self.width - 3px;
+            y: flick.y;
+            height: flick.height - 26px;
+            content: body.preferred-height;
+            offset <=> flick.content-y;
+        }
+    }
+    changed page => { flick.content-y = 0; }
 }
 
 export component App inherits Window {
-    in property <[Row]> rows;
-    in property <string> folder;
-    in property <string> status;
-    in property <int> current: -1;
-    in property <Row> track;
-    in property <bool> playing;
-    in property <float> progress;
-    in property <string> elapsed;
-    in-out property <float> volume: 1;
-    callback select(int);
-    callback toggle;
-    callback next;
-    callback previous;
-    callback seek(float);
-    callback set-volume(float);
+    in property <[Item]> nav;
+    in property <[Block]> pinned;
+    in property <[Block]> screen;
+    in property <int> page;
+    in property <bool> sheet-open;
+    in property <string> sheet-title;
+    in property <[Block]> sheet-pinned;
+    in property <[Block]> sheet;
+    in property <[Item]> sheet-tools;
+    in property <bool> sheet-tall;
+    in property <bool> sheet-wide;
+    in property <int> sheet-page;
+    in property <int> sheet-reveal: -1;
+    in property <bool> picker-open;
+    in property <string> picker-title;
+    in property <[Block]> picker;
+    in property <string> toast;
+    out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
+    out property <int> columns-hint: floor(max(0px, root.width - 104px) / 1px);
+    callback dismiss;
+    callback dismiss-picker;
+    callback back;
+    callback relayout;
+    callback scheme-changed;
 
     title: "Wavedot";
+    icon: @image-url("../../android/res/drawable-nodpi/icon.png");
     background: Theme.base;
-    preferred-width: 1080px;
-    preferred-height: 760px;
-    min-width: 560px;
-    min-height: 420px;
+    preferred-width: 1220px;
+    preferred-height: 820px;
+    min-width: 640px;
+    min-height: 550px;
     default-font-size: 15px;
     forward-focus: keys;
 
+    changed columns-hint => { root.relayout(); }
+    changed system-dark => { root.scheme-changed(); }
+    changed sheet-open => {
+        if !root.sheet-open {
+            keys.focus();
+        }
+    }
+
     keys := FocusScope {
         key-pressed(event) => {
-            if event.text == " " && root.current >= 0 {
-                root.toggle();
+            if event.text == Key.Escape {
+                if root.picker-open {
+                    root.dismiss-picker();
+                } else if root.sheet-open {
+                    root.dismiss();
+                } else {
+                    root.back();
+                }
+                return accept;
+            }
+            if event.text == " " && !root.sheet-open && Player.available {
+                Player.toggle();
                 return accept;
             }
             reject
         }
-    }
 
-    VerticalLayout {
         VerticalLayout {
-            vertical-stretch: 1;
-            padding: 36px;
-            padding-bottom: 0px;
-            spacing: 6px;
-
-            Text {
-                text: "On this device";
-                color: Theme.text;
-                font-size: 42px;
-                font-weight: 650;
-                letter-spacing: -1.6px;
-            }
-
-            Text {
-                text: root.folder;
-                color: Theme.muted;
-                font-size: 14px;
-                overflow: elide;
-            }
-
-            Rectangle { height: 14px; }
-
-            if root.rows.length == 0: Rectangle {
+            x: 0;
+            width: root.width;
+            height: root.height;
+            HorizontalLayout {
                 vertical-stretch: 1;
-                Text {
-                    width: 100%;
-                    text: root.status;
-                    color: Theme.muted;
-                    wrap: word-wrap;
-                    horizontal-alignment: center;
-                }
-            }
-
-            if root.rows.length > 0: ListView {
-                vertical-stretch: 1;
-                for row[index] in root.rows: TrackRow {
-                    item: row;
-                    current: index == root.current;
-                    clicked => { root.select(index); }
-                }
-            }
-        }
-
-        Rectangle {
-            height: 118px;
-            background: Theme.panel;
-
-            VerticalLayout {
-                padding-left: 24px;
-                padding-right: 24px;
-                padding-top: 8px;
-                padding-bottom: 10px;
-
-                HorizontalLayout {
-                    spacing: 12px;
-                    Text {
-                        width: 48px;
-                        text: root.elapsed;
-                        color: Theme.muted;
-                        font-size: 12px;
-                        vertical-alignment: center;
-                    }
-                    Seekbar {
-                        label: "Position";
-                        enabled: root.current >= 0 && root.track.duration != "";
-                        value: root.progress;
-                        moved(value) => { root.seek(value); }
-                    }
-                    Text {
-                        width: 48px;
-                        text: root.track.duration;
-                        color: Theme.muted;
-                        font-size: 12px;
-                        horizontal-alignment: right;
-                        vertical-alignment: center;
-                    }
-                }
-
-                HorizontalLayout {
-                    vertical-stretch: 1;
-                    spacing: 16px;
-
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        preferred-width: 0px;
-                        min-width: 0px;
-                        visible: root.current >= 0;
-
-                        HorizontalLayout {
-                            spacing: 14px;
-                            VerticalLayout {
-                                alignment: center;
-                                Cover {
-                                    width: 52px;
-                                    height: 52px;
-                                    picture: root.track.cover;
-                                }
-                            }
-                            Meta {
-                                title: root.track.title;
-                                subtitle: root.status != "" ? root.status : root.track.subtitle;
-                            }
-                        }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 6px;
-                        VerticalLayout {
-                            alignment: center;
-                            IconButton {
-                                icon: Icons.previous;
-                                label: "Previous";
-                                enabled: root.current >= 0;
-                                clicked => { root.previous(); }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            IconButton {
-                                icon: root.playing ? Icons.pause : Icons.play;
-                                label: root.playing ? "Pause" : "Play";
-                                primary: true;
-                                enabled: root.current >= 0;
-                                clicked => { root.toggle(); }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            IconButton {
-                                icon: Icons.next;
-                                label: "Next";
-                                enabled: root.current >= 0;
-                                clicked => { root.next(); }
-                            }
-                        }
-                    }
-
-                    HorizontalLayout {
-                        horizontal-stretch: 1;
-                        preferred-width: 0px;
-                        min-width: 0px;
-                        alignment: end;
+                Rectangle {
+                    width: 104px;
+                    background: Theme.panel;
+                    VerticalLayout {
+                        padding-top: 24px;
+                        padding-bottom: 14px;
                         spacing: 10px;
                         VerticalLayout {
-                            alignment: center;
-                            Path {
-                                width: 22px;
-                                height: 22px;
-                                viewbox-width: 24;
-                                viewbox-height: 24;
-                                commands: Icons.volume;
-                                fill: Theme.muted;
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Seekbar {
-                                width: 120px;
-                                label: "Volume";
-                                live: true;
-                                value: root.volume;
-                                moved(value) => {
-                                    root.volume = value;
-                                    root.set-volume(value);
+                            spacing: 5px;
+                            padding-bottom: 26px;
+                            HorizontalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 44px;
+                                    height: 44px;
+                                    source: @image-url("../../../docs/assets/wavedot-icon.svg");
                                 }
                             }
+                            Text {
+                                text: "Wavedot";
+                                color: Theme.text;
+                                font-size: 13px;
+                                font-weight: 750;
+                                horizontal-alignment: center;
+                            }
+                        }
+                        for item[index] in root.nav: VerticalLayout {
+                            vertical-stretch: index == root.nav.length - 1 ? 1 : 0;
+                            alignment: index == root.nav.length - 1 ? end : start;
+                            NavItem { item: item; }
+                        }
+                    }
+                }
+                main := Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    if Theme.snow && Theme.motion: Snow { }
+                    VerticalLayout {
+                        padding-top: 32px;
+                        if root.pinned.length > 0: VerticalLayout {
+                            height: self.preferred-height;
+                            padding-left: max(28px, (root.width - 104px - 1200px) / 2);
+                            padding-right: self.padding-left;
+                            for block in root.pinned: BlockView { block: block; }
+                        }
+                        Feed {
+                            vertical-stretch: 1;
+                            side: 28px;
+                            page: root.page;
+                            blocks: root.screen;
                         }
                     }
                 }
             }
+            Footer { narrow: root.width < 960px; }
+        }
+
+        if root.sheet-open: Sheet {
+            width: 100%;
+            height: 100%;
+            title: root.sheet-title;
+            pinned: root.sheet-pinned;
+            blocks: root.sheet;
+            tools: root.sheet-tools;
+            tall: root.sheet-tall;
+            page: root.sheet-page;
+            reveal: root.sheet-reveal;
+            panel-width: root.sheet-wide ? 660px : 480px;
+            close => { root.dismiss(); }
+        }
+
+        if root.picker-open: Sheet {
+            width: 100%;
+            height: 100%;
+            title: root.picker-title;
+            blocks: root.picker;
+            panel-width: 420px;
+            close => { root.dismiss-picker(); }
+        }
+
+        if root.toast != "": Rectangle {
+            y: parent.height - 160px;
+            width: min(note.preferred-width + 44px, parent.width * 0.9);
+            height: note.preferred-height + 28px;
+            border-radius: 16px;
+            background: Theme.text;
+            accessible-role: text;
+            accessible-label: root.toast;
+            note := Text {
+                width: min(self.preferred-width, root.width * 0.9 - 44px);
+                text: root.toast;
+                color: Theme.base;
+                font-size: 15px;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    in property <[string]> labels;
+    callback show-window;
+    callback previous;
+    callback toggle;
+    callback next;
+    callback quit;
+    icon: @image-url("../../android/res/drawable-nodpi/icon.png");
+    tooltip: "Wavedot";
+    title: "Wavedot";
+    clicked => { root.show-window(); }
+    Menu {
+        MenuItem {
+            title: root.labels[0];
+            activated => { root.show-window(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: root.labels[1];
+            activated => { root.previous(); }
+        }
+        MenuItem {
+            title: root.labels[2];
+            activated => { root.toggle(); }
+        }
+        MenuItem {
+            title: root.labels[3];
+            activated => { root.next(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: root.labels[4];
+            activated => { root.quit(); }
         }
     }
 }

@@ -11,7 +11,7 @@
 | `client/ui` | Shared HTML, CSS and JavaScript. Material 3 Expressive styling, touch feedback, reduced motion, navigation rail and compact navigation |
 | `client/desktop` | Tao manages the window and tray events. The Wry WebView decodes audio and supplies localized tray labels. |
 | `client/android` | Rust JNI entry point and Java bindings for WebView, file picker, media session and foreground playback service |
-| `client/native` | Prototype window drawn by Slint. Uses the model queue directly and plays local files through Symphonia and CPAL, with no host or WebView. |
+| `client/native` | Desktop client drawn by Slint. Starts the same host, calls its local API and plays files and streams through Symphonia and CPAL, with no WebView. |
 
 The shell supplies the data directory and plugin factories to the host. The host binds a random loopback port and serves the embedded interface under an unpredictable per-process path. No external web server or front-end build is needed. Navigation stays on that page.
 
@@ -25,4 +25,6 @@ The station host keeps provider sessions in memory. A cross-source mix delegates
 
 The legacy Hub and update protocols are documented for future interoperability. This client uses a separate data directory and has no automatic migration or cloud sync.
 
-The Slint prototype keeps the interface on the main thread. One thread scans the folder, another owns the audio device and receives commands over a channel. A timer reads the playback status and advances the queue. Each opened file gets a ticket so a late status from the previous track is ignored.
+The Slint client keeps its state on the main thread in `core.rs`. Each action changes that state and describes the current screen again as a list of blocks. `page.rs` compares the blocks with the previous list and updates only changed rows, so scrolling and text input keep their place. The markup in `ui/` draws blocks and sends actions back through one callback.
+
+Requests, covers and streams run on a Tokio runtime. One thread owns the audio device and receives commands over a channel, and another opens each decoder. Each opened track gets a ticket so a late answer from the previous track is ignored. Streams are read through a bounded window and reopened with a range request after a distant seek. A timer reads the playback status, follows synced lyrics and saves the position.

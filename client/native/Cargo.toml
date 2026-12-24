@@ -5,13 +5,25 @@ license.workspace = true
 edition.workspace = true
 
 [dependencies]
+wavedot-bundle.workspace = true
+wavedot-host.workspace = true
 wavedot-model.workspace = true
 anyhow.workspace = true
+chrono.workspace = true
 dirs.workspace = true
+futures-util.workspace = true
 image = { workspace = true, features = ["gif", "jpeg", "webp"] }
 lofty.workspace = true
+reqwest.workspace = true
+rfd.workspace = true
 rodio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 slint.workspace = true
+sys-locale.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+webbrowser.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true

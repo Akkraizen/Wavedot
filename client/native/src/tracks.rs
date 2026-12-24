@@ -3,15 +3,14 @@ use lofty::{
     picture::PictureType,
     tag::{ItemKey, Tag},
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use wavedot_model::Track;
-
-const COVER: u32 = 112;
 
 pub struct LocalTrack {
     pub track: Track,
     pub album: String,
-    pub cover: Option<image::RgbaImage>,
+    pub path: PathBuf,
+    pub pictured: bool,
 }
 
 pub fn scan(folder: &Path) -> Vec<LocalTrack> {
@@ -61,7 +60,8 @@ fn describe(folder: &Path, path: &Path) -> Option<LocalTrack> {
     let mut local = LocalTrack {
         track: Track::new(key, title, artist),
         album: String::new(),
-        cover: None,
+        path: path.to_owned(),
+        pictured: false,
     };
     local.track.id.source = "device".into();
     if let Ok(Ok(file)) = std::panic::catch_unwind(|| lofty::read_from_path(path)) {
@@ -75,18 +75,20 @@ fn describe(folder: &Path, path: &Path) -> Option<LocalTrack> {
             local.track.artist = artist;
         }
         local.album = values(&tags, ItemKey::AlbumTitle).unwrap_or_default();
-        local.cover = tags
-            .iter()
-            .flat_map(|tag| tag.pictures())
-            .max_by_key(|picture| picture.pic_type() == PictureType::CoverFront)
-            .and_then(|picture| image::load_from_memory(picture.data()).ok())
-            .map(|cover| {
-                cover
-                    .resize_to_fill(COVER, COVER, image::imageops::FilterType::Triangle)
-                    .into_rgba8()
-            });
+        local.pictured = tags.iter().any(|tag| !tag.pictures().is_empty());
     }
     Some(local)
+}
+
+pub fn picture(path: &Path) -> Option<Vec<u8>> {
+    let file = std::panic::catch_unwind(|| lofty::read_from_path(path))
+        .ok()?
+        .ok()?;
+    file.tags()
+        .iter()
+        .flat_map(|tag| tag.pictures())
+        .max_by_key(|picture| picture.pic_type() == PictureType::CoverFront)
+        .map(|picture| picture.data().to_vec())
 }
 
 fn values(tags: &[&Tag], key: ItemKey) -> Option<String> {
@@ -180,7 +182,8 @@ pub mod tests {
         );
         assert!(tracks.iter().all(|t| t.track.valid()));
         assert_eq!(dir.path().join(&tracks[2].track.id.key), tagged);
-        assert_eq!(tracks[2].cover.as_ref().unwrap().dimensions(), (112, 112));
-        assert!(tracks[1].cover.is_none());
+        assert!(tracks[2].pictured && !tracks[1].pictured);
+        assert_eq!(picture(&tracks[2].path), Some(cover()));
+        assert_eq!(picture(&tracks[1].path), None);
     }
 }

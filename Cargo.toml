@@ -38,6 +38,10 @@ tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] 
 image = { version = "0.25", default-features = false, features = ["png"] }
 lofty = "0.26"
 dirs = "7"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+rfd = "0.15"
+sys-locale = "0.3"
+webbrowser = "1"
 rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-all"] }
 slint = "1.19"
 slint-build = "1.19"

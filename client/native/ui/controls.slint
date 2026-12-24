@@ -1,64 +1,206 @@
-import { Theme, Icons } from "theme.slint";
+import { Theme, Icons, Covers } from "theme.slint";
 
 export component Glyph inherits Path {
+    in property <string> name;
+    in property <bool> filled;
+    in property <color> color: Theme.text;
+    property <bool> solid: filled || name == "play" || name == "pause" || name == "next" || name == "previous" || name == "more";
+    width: 23px;
+    height: 23px;
     viewbox-width: 24;
     viewbox-height: 24;
-    fill: Theme.text;
+    commands: Icons.path(root.name);
+    fill: solid ? root.color : transparent;
+    stroke: root.color;
+    stroke-width: (solid ? 0.6 : 1.95) * root.width / 24;
+    stroke-line-cap: round;
+    stroke-line-join: round;
 }
 
-export component IconButton inherits Rectangle {
-    in property <string> icon;
-    in property <string> label;
-    in property <bool> primary;
+export component Tap inherits Rectangle {
     in property <bool> enabled: true;
+    in property <string> label;
+    in property <bool> checkable;
+    in property <bool> checked;
+    out property <bool> hover: touch.has-hover;
+    out property <bool> pressed: touch.pressed;
     callback clicked;
-
-    width: primary ? 72px : 46px;
-    height: primary ? 52px : 46px;
-    border-radius: area.pressed ? 13px : root.height / 2;
-    background: primary ? (area.has-hover ? Theme.accent.brighter(12%) : Theme.accent) : area.has-hover ? Theme.high : transparent;
-    opacity: enabled ? 1 : 0.42;
-    animate background, border-radius { duration: 170ms; easing: ease-out; }
-
     accessible-role: button;
     accessible-label: root.label;
     accessible-enabled: root.enabled;
-    accessible-action-default => { root.clicked(); }
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
 
-    area := TouchArea {
+    scope := FocusScope {
+        width: 100%;
+        height: 100%;
         enabled: root.enabled;
-        mouse-cursor: pointer;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == "\n" || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: root.border-radius;
+        border-width: scope.has-focus ? 3px : 0px;
+        border-color: Theme.accent;
+    }
+
+    @children
+}
+
+export component Round inherits Tap {
+    in property <string> icon;
+    in property <string> kind;
+    in property <bool> filled;
+    in property <bool> active;
+    in property <color> ink: kind == "primary" ? Theme.on-accent : active ? Theme.accent : Theme.text;
+    in property <color> surface: kind == "primary" ? Theme.accent : kind == "tonal" ? Theme.tone : kind == "soft" ? Theme.high : transparent;
+    in property <string> badge;
+    width: 46px;
+    height: 46px;
+    border-radius: root.pressed ? 13px : root.height / 2;
+    opacity: root.enabled ? 1 : 0.42;
+    background: !root.hover ? root.surface : root.surface.transparentize(0%) == transparent ? Theme.high : Theme.lift(root.surface);
+    animate background { duration: Theme.quick; }
+    animate border-radius { duration: Theme.slow; easing: ease-out; }
+
     Glyph {
-        width: area.has-hover ? 26px : 23px;
+        name: root.icon;
+        filled: root.filled;
+        color: root.ink;
+        width: root.hover && Theme.motion ? 26px : 23px;
         height: self.width;
-        commands: root.icon;
-        fill: root.primary ? Theme.on-accent : Theme.text;
-        animate width { duration: 170ms; easing: ease-out; }
+        animate width { duration: Theme.slow; easing: ease-out-back; }
+    }
+
+    if root.badge != "": Text {
+        x: parent.width - 16px;
+        y: 7px;
+        text: root.badge;
+        font-size: 11px;
+        font-weight: 700;
+        color: root.ink;
+    }
+}
+
+export component Pill inherits Tap {
+    in property <string> icon;
+    in property <string> kind;
+    property <color> surface: kind == "primary" || kind == "picked" ? Theme.accent : kind == "tonal" ? Theme.tone : kind == "soft" ? Theme.high : transparent;
+    property <color> ink: kind == "primary" || kind == "picked" ? Theme.on-accent : Theme.text;
+    height: 46px;
+    horizontal-stretch: 0;
+    border-radius: root.pressed ? 13px : 23px;
+    opacity: root.enabled ? 1 : 0.42;
+    background: !root.hover ? root.surface : root.surface == transparent ? Theme.high : Theme.lift(root.surface);
+    animate background { duration: Theme.quick; }
+    animate border-radius { duration: Theme.slow; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 8px;
+        alignment: center;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Glyph {
+                name: root.icon;
+                color: root.ink;
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.ink;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 }
 
 export component Cover inherits Rectangle {
-    in property <image> picture;
-    in property <bool> raised;
-    border-radius: 12px;
-    background: raised ? Theme.base : Theme.tone;
+    in property <string> source;
+    in property <string> icon: "music";
+    in property <int> tint;
+    in property <bool> current;
+    in property <length> radius: 15px;
+    in property <bool> grow;
+    property <image> picture: source == "" ? empty.source : Covers.get(source, Covers.revision);
+    property <bool> round: current || Theme.round-art || (tint == 1 && icon == "music");
+    border-radius: round ? self.width / 2 : radius;
+    background: Theme.tint(root.tint);
     clip: true;
+    animate border-radius { duration: Theme.slow; easing: ease-out; }
+
+    empty := Image { visible: false; }
 
     if root.picture.width == 0: Glyph {
-        width: 50%;
-        height: 50%;
-        commands: Icons.note;
-        fill: Theme.accent;
+        name: root.icon;
+        color: Theme.ink(root.tint);
+        width: max(17px, min(root.width * 0.44, 80px));
+        height: self.width;
     }
 
     if root.picture.width > 0: Image {
-        width: 100%;
-        height: 100%;
+        width: root.width * (root.grow && Theme.motion ? 1.08 : 1);
+        height: self.width;
         source: root.picture;
         image-fit: cover;
+        animate width { duration: Theme.slow; easing: ease-out; }
+    }
+}
+
+export component Meta inherits VerticalLayout {
+    in property <string> title;
+    in property <string> detail;
+    in property <length> size: 15px;
+    in property <color> color: Theme.text;
+    in property <color> soft: Theme.muted;
+    in property <bool> centered;
+    in property <bool> wrapped;
+    alignment: center;
+    horizontal-stretch: 1;
+    spacing: 2px;
+
+    Text {
+        text: root.title;
+        color: root.color;
+        font-size: root.size;
+        font-weight: 610;
+        overflow: elide;
+        wrap: root.wrapped ? word-wrap : no-wrap;
+        horizontal-alignment: root.centered ? center : left;
+    }
+
+    if root.detail != "": Text {
+        text: root.detail;
+        color: root.soft;
+        font-size: 13px;
+        overflow: elide;
+        wrap: root.wrapped ? word-wrap : no-wrap;
+        horizontal-alignment: root.centered ? center : left;
     }
 }
 
@@ -67,6 +209,8 @@ export component Seekbar inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> label;
     in property <bool> live;
+    in property <bool> waving;
+    in property <float> step: 0.05;
     callback moved(float);
 
     property <float> dragged;
@@ -79,14 +223,30 @@ export component Seekbar inherits Rectangle {
     accessible-value: root.shown;
     accessible-value-minimum: 0;
     accessible-value-maximum: 1;
-    accessible-value-step: 0.05;
-    accessible-action-increment => { root.moved(min(1, root.value + 0.05)); }
-    accessible-action-decrement => { root.moved(max(0, root.value - 0.05)); }
+    accessible-value-step: root.step;
+    accessible-action-increment => { root.moved(min(1, root.value + root.step)); }
+    accessible-action-decrement => { root.moved(max(0, root.value - root.step)); }
 
     function follow() {
         root.dragged = clamp(area.mouse-x / area.width, 0, 1);
         if root.live {
             root.moved(root.dragged);
+        }
+    }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow {
+                root.moved(max(0, root.value - root.step));
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                root.moved(min(1, root.value + root.step));
+                return accept;
+            }
+            reject
         }
     }
 
@@ -98,7 +258,7 @@ export component Seekbar inherits Rectangle {
         background: Theme.tone;
     }
 
-    Rectangle {
+    if !root.waving: Rectangle {
         x: 0;
         width: root.width * root.shown;
         height: 6px;
@@ -106,13 +266,33 @@ export component Seekbar inherits Rectangle {
         background: Theme.accent;
     }
 
+    if root.waving: Rectangle {
+        x: 0;
+        width: max(0px, root.width * root.shown - 5px);
+        height: 16px;
+        clip: true;
+        background: Theme.panel;
+        for index in ceil(root.width / 24px) + 1: Path {
+            x: index * 24px - (Theme.motion ? mod(animation-tick(), 1300ms) / 1300ms * 24px : 0px);
+            y: 0;
+            width: 24px;
+            height: 16px;
+            viewbox-width: 24;
+            viewbox-height: 16;
+            commands: "M0 8 Q6 0 12 8 T24 8";
+            stroke: Theme.accent;
+            stroke-width: 4px;
+            fill: transparent;
+        }
+    }
+
     Rectangle {
         x: (root.width - self.width) * root.shown;
         width: 5px;
-        height: area.has-hover || area.pressed ? 26px : 20px;
+        height: area.has-hover || area.pressed || scope.has-focus ? 28px : 22px;
         border-radius: 2.5px;
         background: Theme.accent;
-        animate height { duration: 170ms; easing: ease-out; }
+        animate height { duration: Theme.quick; easing: ease-out; }
     }
 
     area := TouchArea {
@@ -125,6 +305,101 @@ export component Seekbar inherits Rectangle {
             }
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && !root.live {
                 root.moved(root.dragged);
+            }
+        }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    width: 52px;
+    height: 32px;
+    border-radius: 16px;
+    background: root.on ? Theme.accent : Theme.high;
+    border-width: root.on ? 0px : 2px;
+    border-color: Theme.muted;
+    animate background { duration: Theme.quick; }
+
+    Rectangle {
+        x: root.on ? 24px : 8px;
+        width: root.on ? 24px : 16px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.on ? Theme.on-accent : Theme.muted;
+        animate x, width { duration: Theme.slow; easing: ease-out-back; }
+        if root.on: Glyph {
+            name: "check";
+            width: 16px;
+            height: 16px;
+            color: Theme.accent;
+        }
+    }
+}
+
+export component Field inherits Rectangle {
+    in property <string> key;
+    in property <string> value;
+    in property <string> placeholder;
+    in property <string> icon;
+    in property <bool> secret;
+    in property <bool> autofocus;
+    callback edited(string);
+    callback accepted(string);
+    height: 54px;
+    border-radius: 16px;
+    background: Theme.high;
+    border-width: input.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+    forward-focus: input;
+
+    changed key => { input.text = root.value; }
+
+    init => {
+        input.text = root.value;
+        if root.autofocus {
+            input.focus();
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: text;
+        clicked => { input.focus(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 12px;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Glyph { name: root.icon; color: Theme.accent; }
+        }
+        Rectangle {
+            clip: true;
+            horizontal-stretch: 1;
+            Text {
+                x: 0;
+                visible: input.text == "" && input.preedit-text == "";
+                text: root.placeholder;
+                color: Theme.muted;
+                font-size: input.font-size;
+            }
+            input := TextInput {
+                x: min(0px, parent.width - self.cursor-x - 4px);
+                width: max(parent.width, self.preferred-width + 4px);
+                height: 100%;
+                property <length> cursor-x;
+                vertical-alignment: center;
+                color: Theme.text;
+                font-size: 16px;
+                selection-background-color: Theme.accent;
+                selection-foreground-color: Theme.on-accent;
+                input-type: root.secret ? password : text;
+                accessible-role: text-input;
+                accessible-label: root.placeholder;
+                cursor-position-changed(position) => { self.cursor-x = position.x; }
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
             }
         }
     }

@@ -99,6 +99,17 @@ ln -s "$PWD/target/release/wavedot" "$HOME/.local/bin/wavedot"
 
 Data lives under the platform local data directory in `space.wavedot.riir`. On Linux this normally resolves to `~/.local/share/space.wavedot.riir`.
 
+### Slint prototype
+
+`client/native` draws its own window with Slint and plays audio without a WebView. It lists the app's music directory, or the folder passed as an argument, including subfolders.
+
+```sh
+cargo run -p wavedot-native
+cargo run -p wavedot-native -- ~/Music
+```
+
+It reads tags and embedded covers and plays MP3, FLAC, AAC and ALAC in M4A, Vorbis and WAV. Opus is not supported yet. Linux builds also need the ALSA and Fontconfig development packages. Plugins, favorites, playlists, search and translations are not part of the prototype, and it never writes to the library.
+
 ## Android
 
 The packaging script targets arm64 Android API 24+ from x86_64 Linux. Install a recent Android System WebView, JDK 17+, Android platform 36, Build Tools 36.0.0, NDK 27.0.12077973, OpenSSL and zip. The script uses `ANDROID_HOME` (default `~/Android/Sdk`) and `NDK_HOME` (default under the SDK).

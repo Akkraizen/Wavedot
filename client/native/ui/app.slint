@@ -1,0 +1,297 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Cover, IconButton, Seekbar } from "controls.slint";
+
+export struct Row {
+    title: string,
+    subtitle: string,
+    duration: string,
+    cover: image,
+}
+
+component Meta inherits VerticalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    alignment: center;
+    horizontal-stretch: 1;
+    spacing: 2px;
+
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    if root.subtitle != "": Text {
+        text: root.subtitle;
+        color: Theme.muted;
+        font-size: 13px;
+        overflow: elide;
+    }
+}
+
+component TrackRow inherits Rectangle {
+    in property <Row> item;
+    in property <bool> current;
+    callback clicked;
+
+    height: 59px;
+    accessible-role: button;
+    accessible-label: root.item.title + ", " + root.item.subtitle;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        y: 0;
+        height: 56px;
+        border-radius: 6px;
+        background: root.current ? Theme.tone : area.has-hover ? Theme.hover : Theme.panel;
+        animate background { duration: 170ms; easing: ease-out; }
+
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 16px;
+            spacing: 14px;
+
+            VerticalLayout {
+                alignment: center;
+                Cover {
+                    width: 42px;
+                    height: 42px;
+                    picture: root.item.cover;
+                    raised: root.current;
+                }
+            }
+
+            Meta {
+                title: root.item.title;
+                subtitle: root.item.subtitle;
+            }
+
+            Text {
+                text: root.item.duration;
+                color: Theme.muted;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+        }
+
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+export component App inherits Window {
+    in property <[Row]> rows;
+    in property <string> folder;
+    in property <string> status;
+    in property <int> current: -1;
+    in property <Row> track;
+    in property <bool> playing;
+    in property <float> progress;
+    in property <string> elapsed;
+    in-out property <float> volume: 1;
+    callback select(int);
+    callback toggle;
+    callback next;
+    callback previous;
+    callback seek(float);
+    callback set-volume(float);
+
+    title: "Wavedot";
+    background: Theme.base;
+    preferred-width: 1080px;
+    preferred-height: 760px;
+    min-width: 560px;
+    min-height: 420px;
+    default-font-size: 15px;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " && root.current >= 0 {
+                root.toggle();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    VerticalLayout {
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding: 36px;
+            padding-bottom: 0px;
+            spacing: 6px;
+
+            Text {
+                text: "On this device";
+                color: Theme.text;
+                font-size: 42px;
+                font-weight: 650;
+                letter-spacing: -1.6px;
+            }
+
+            Text {
+                text: root.folder;
+                color: Theme.muted;
+                font-size: 14px;
+                overflow: elide;
+            }
+
+            Rectangle { height: 14px; }
+
+            if root.rows.length == 0: Rectangle {
+                vertical-stretch: 1;
+                Text {
+                    width: 100%;
+                    text: root.status;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+
+            if root.rows.length > 0: ListView {
+                vertical-stretch: 1;
+                for row[index] in root.rows: TrackRow {
+                    item: row;
+                    current: index == root.current;
+                    clicked => { root.select(index); }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 118px;
+            background: Theme.panel;
+
+            VerticalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-top: 8px;
+                padding-bottom: 10px;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        width: 48px;
+                        text: root.elapsed;
+                        color: Theme.muted;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    Seekbar {
+                        label: "Position";
+                        enabled: root.current >= 0 && root.track.duration != "";
+                        value: root.progress;
+                        moved(value) => { root.seek(value); }
+                    }
+                    Text {
+                        width: 48px;
+                        text: root.track.duration;
+                        color: Theme.muted;
+                        font-size: 12px;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                }
+
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: 16px;
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        min-width: 0px;
+                        visible: root.current >= 0;
+
+                        HorizontalLayout {
+                            spacing: 14px;
+                            VerticalLayout {
+                                alignment: center;
+                                Cover {
+                                    width: 52px;
+                                    height: 52px;
+                                    picture: root.track.cover;
+                                }
+                            }
+                            Meta {
+                                title: root.track.title;
+                                subtitle: root.status != "" ? root.status : root.track.subtitle;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                icon: Icons.previous;
+                                label: "Previous";
+                                enabled: root.current >= 0;
+                                clicked => { root.previous(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                icon: root.playing ? Icons.pause : Icons.play;
+                                label: root.playing ? "Pause" : "Play";
+                                primary: true;
+                                enabled: root.current >= 0;
+                                clicked => { root.toggle(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                icon: Icons.next;
+                                label: "Next";
+                                enabled: root.current >= 0;
+                                clicked => { root.next(); }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        min-width: 0px;
+                        alignment: end;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Path {
+                                width: 22px;
+                                height: 22px;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: Icons.volume;
+                                fill: Theme.muted;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Seekbar {
+                                width: 120px;
+                                label: "Volume";
+                                live: true;
+                                value: root.volume;
+                                moved(value) => {
+                                    root.volume = value;
+                                    root.set-volume(value);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

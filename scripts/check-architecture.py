@@ -9,6 +9,7 @@ boundaries = {
     "client/bundle": {"wavedot-plugin-api"},
     "client/desktop": {"wavedot-bundle", "wavedot-host"},
     "client/android": {"wavedot-bundle", "wavedot-host"},
+    "client/native": {"wavedot-model"},
 }
 
 

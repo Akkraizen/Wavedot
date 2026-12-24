@@ -1,0 +1,131 @@
+import { Theme, Icons } from "theme.slint";
+
+export component Glyph inherits Path {
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: Theme.text;
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    width: primary ? 72px : 46px;
+    height: primary ? 52px : 46px;
+    border-radius: area.pressed ? 13px : root.height / 2;
+    background: primary ? (area.has-hover ? Theme.accent.brighter(12%) : Theme.accent) : area.has-hover ? Theme.high : transparent;
+    opacity: enabled ? 1 : 0.42;
+    animate background, border-radius { duration: 170ms; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Glyph {
+        width: area.has-hover ? 26px : 23px;
+        height: self.width;
+        commands: root.icon;
+        fill: root.primary ? Theme.on-accent : Theme.text;
+        animate width { duration: 170ms; easing: ease-out; }
+    }
+}
+
+export component Cover inherits Rectangle {
+    in property <image> picture;
+    in property <bool> raised;
+    border-radius: 12px;
+    background: raised ? Theme.base : Theme.tone;
+    clip: true;
+
+    if root.picture.width == 0: Glyph {
+        width: 50%;
+        height: 50%;
+        commands: Icons.note;
+        fill: Theme.accent;
+    }
+
+    if root.picture.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: cover;
+    }
+}
+
+export component Seekbar inherits Rectangle {
+    in property <float> value;
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <bool> live;
+    callback moved(float);
+
+    property <float> dragged;
+    property <float> shown: area.pressed ? dragged : clamp(value, 0, 1);
+
+    height: 32px;
+    opacity: enabled ? 1 : 0.45;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.shown;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 1;
+    accessible-value-step: 0.05;
+    accessible-action-increment => { root.moved(min(1, root.value + 0.05)); }
+    accessible-action-decrement => { root.moved(max(0, root.value - 0.05)); }
+
+    function follow() {
+        root.dragged = clamp(area.mouse-x / area.width, 0, 1);
+        if root.live {
+            root.moved(root.dragged);
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        width: 100%;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.tone;
+    }
+
+    Rectangle {
+        x: 0;
+        width: root.width * root.shown;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.accent;
+    }
+
+    Rectangle {
+        x: (root.width - self.width) * root.shown;
+        width: 5px;
+        height: area.has-hover || area.pressed ? 26px : 20px;
+        border-radius: 2.5px;
+        background: Theme.accent;
+        animate height { duration: 170ms; easing: ease-out; }
+    }
+
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        moved => { root.follow(); }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.follow();
+            }
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && !root.live {
+                root.moved(root.dragged);
+            }
+        }
+    }
+}

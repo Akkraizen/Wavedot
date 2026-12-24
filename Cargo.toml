@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core/*", "client/host", "client/bundle", "client/desktop", "client/android"]
+members = ["core/*", "client/host", "client/bundle", "client/desktop", "client/android", "client/native"]
 default-members = ["client/desktop"]
 exclude = ["plugins", "examples"]
 
@@ -38,6 +38,9 @@ tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] 
 image = { version = "0.25", default-features = false, features = ["png"] }
 lofty = "0.26"
 dirs = "7"
+rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-all"] }
+slint = "1.19"
+slint-build = "1.19"
 base64 = "0.22"
 sha2 = "0.10"
 hmac = "0.12"

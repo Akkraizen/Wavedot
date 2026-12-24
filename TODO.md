@@ -17,6 +17,7 @@
 - Restore Hub sync, signed updates and opt-in migration from the Kotlin client.
 - Evaluate discovery relevance, artist identity and alternate versions across catalogs. Design an opt-in cloud adapter once a service is available.
 - Index local tags and artwork, and virtualize large track grids and lists.
+- Evaluate the Slint prototype on Windows, macOS and Android. Compare memory, startup and accessibility with the WebView client, add Opus decoding and move its folder scan into a shared crate if it is adopted.
 
 ## LOW - P3/3
 

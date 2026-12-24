@@ -44,6 +44,8 @@ pub struct Field {
     pub secret: bool,
     pub required: bool,
     pub tuning: bool,
+    pub before_login: bool,
+    pub visible_when: Option<(&'static str, &'static str)>,
     pub choices: &'static [&'static str],
 }
 
@@ -55,11 +57,22 @@ impl Field {
             secret: false,
             required: true,
             tuning: false,
+            before_login: false,
+            visible_when: None,
             choices: &[],
         }
     }
     pub fn secret(mut self) -> Self {
         self.secret = true;
+        self
+    }
+    pub fn before_login(mut self) -> Self {
+        self.before_login = true;
+        self
+    }
+    pub fn when(mut self, key: &'static str, value: &'static str) -> Self {
+        self.visible_when = Some((key, value));
+        self.required = false;
         self
     }
     pub fn tuning(mut self) -> Self {

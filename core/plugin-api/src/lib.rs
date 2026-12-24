@@ -78,9 +78,23 @@ pub enum Query<'a> {
     Action(&'a Track),
 }
 
+pub enum NetworkRoute {
+    System,
+    Direct,
+    Proxy(reqwest::Proxy),
+}
+
 #[async_trait]
 pub trait Plugin: Send + Sync {
     fn manifest(&self) -> Manifest;
+
+    fn network_route(&self, _settings: &BTreeMap<String, String>) -> Result<NetworkRoute> {
+        Ok(NetworkRoute::System)
+    }
+
+    fn artwork_hosts(&self) -> &'static [&'static str] {
+        &[]
+    }
 
     fn locales(&self) -> &'static [(&'static str, &'static str)] {
         &[]

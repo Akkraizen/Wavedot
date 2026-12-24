@@ -22,5 +22,6 @@ md5 = { workspace = true, optional = true }
 rand = { workspace = true, optional = true }
 
 [features]
+socks = ["reqwest/socks"]
 crypto = ["hex", "aes", "ctr", "hmac", "sha2", "base64"]
 salted-md5 = ["md5", "rand", "hex"]

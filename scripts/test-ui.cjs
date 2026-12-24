@@ -101,6 +101,7 @@ const response = async (path, body) => {
     if (path === 'settings') {
         if (rejectSettings) throw new Error('Could not save');
         assert.equal(body.source, plugin.manifest.id);
+        Object.assign(plugin.values, body.values);
         plugin.enabled = body.enabled;
         plugin.status = body.enabled ? 'Ready' : 'Disabled';
         if (body.sign_out) {
@@ -361,19 +362,47 @@ async function click(q) {
     Object.assign(plugin.manifest, {
         likes: true,
         device_login: { field: 'key', verification_url: 'https://example.test/verify' },
-        fields: [{ key: 'key', secret: true, choices: [] }],
+        fields: [
+            { key: 'key', secret: true, choices: [] },
+            { key: 'route', label: 'Route', choices: ['system', 'direct', 'proxy'], before_login: true },
+            { key: 'endpoint', label: 'Endpoint', choices: [], before_login: true, visible_when: ['route', 'proxy'] },
+        ],
     });
     await vm.runInContext('refresh()', ctx);
     await click('nav [title=Settings]');
     await click('main .source-link');
     await click('#sources .info[title="New plugin"]');
     assert.equal($('dialog input[type=password]'), null);
+    const endpoint = $('dialog input[type=text]');
+    assert.equal(endpoint.parentElement.hidden, true);
+    await click('dialog [title=Route]');
+    await click('#picker [title=proxy]');
+    assert.equal(endpoint.parentElement.hidden, false);
+    endpoint.value = 'http://localhost:8888';
+    await click('dialog [title=Route]');
+    await click('#picker [title=direct]');
+    assert.equal(endpoint.parentElement.hidden, true);
     await click('dialog [title="Sign in"]');
+    assert.equal(plugin.values.route, 'direct');
+    assert.equal(plugin.values.endpoint, undefined);
     assert.equal($('.device-code').textContent, '100200');
     assert.equal($('.verification').href, 'https://example.test/verify');
     await click('dialog [title=Cancel]');
     assert.equal(cancelled, true);
+    await click('dialog [title=Route]');
+    await click('#picker [title=proxy]');
+    $('dialog input[type=text]').value = 'http://localhost:8080';
     await click('dialog [title="Sign in"]');
+    assert.equal(plugin.values.route, 'proxy');
+    assert.equal(plugin.values.endpoint, 'http://localhost:8080');
+    const art = 'https://images.example.org/album/1';
+    const coverUrl = () => vm.runInContext(
+        `cover({source:'private', title:'Title', cover:'${art}'}).querySelector('img').src`,
+        ctx,
+    );
+    assert.equal(coverUrl(), art);
+    vm.runInContext("source('private').routed_artwork = true", ctx);
+    assert.equal(coverUrl(), 'artwork?source=private&url=' + encodeURIComponent(art));
     for (let i = 0; i < 2; i++) {
         document.dispatchEvent(new window.Event('visibilitychange'));
         await tick();

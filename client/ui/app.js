@@ -307,7 +307,9 @@ function cover(track, extra = '') {
         img.loading = 'lazy';
         img.referrerPolicy = 'no-referrer';
         img.onerror = () => img.remove();
-        img.src = track.cover;
+        img.src = source(track.source)?.routed_artwork
+            ? 'artwork?source=' + encodeURIComponent(track.source) + '&url=' + encodeURIComponent(track.cover)
+            : track.cover;
         node.append(img);
     }
     return node;
@@ -862,11 +864,31 @@ function sourceLink() {
 }
 function configure(p, tuning = false) {
     const m = p.manifest;
-    const inputs = new Map();
     const nodes = tuning ? [] : [hint(m.description + ' · ' + m.version), el('p', '', hostText(p.status))];
     const login = m.device_login;
-    const fields =
-        login && !p.account ? [] : m.fields.filter((f) => f.key !== login?.field && (!tuning || f.tuning));
+    const fields = m.fields.filter(
+        (f) => f.key !== login?.field && (!login || p.account || f.before_login) && (!tuning || f.tuning),
+    );
+    const controls = new Map();
+    function showFields(key, value) {
+        const selected = (id) => (key === id ? value : controls.get(id)?.input.value);
+        for (const f of fields) {
+            const [parent, expected] = f.visible_when || [];
+            const { node, help } = controls.get(f.key);
+            node.hidden = !!parent && selected(parent) !== expected;
+            if (help) {
+                help.textContent = f.hints?.[selected(f.key)] || f.hint || '';
+                help.hidden = node.hidden || !help.textContent;
+            }
+        }
+    }
+    function settingsValues() {
+        return Object.fromEntries(
+            [...controls]
+                .filter(([, control]) => !control.node.hidden)
+                .map(([key, { input }]) => [key, input.value.trim()]),
+        );
+    }
     if (p.mix && tuning) {
         const catalogs = data.plugins
             .filter((p) => active(p) && p.manifest.discovery)
@@ -877,41 +899,46 @@ function configure(p, tuning = false) {
         );
     }
     if (p.installed) nodes.push(modulePermissions(p.installed));
-    if (login && !tuning) {
-        if (p.account) {
-            nodes.push(el('p', 'account', tr('login.account', { name: p.account })));
-            nodes.push(
-                button(tr('login.out'), null, 'soft', async () => {
-                    await updatePlugin(p, p.enabled, false, {}, true);
-                    await refresh();
-                    toast(tr('login.signedOut'));
-                }),
-            );
-        } else if (p.enabled) {
-            nodes.push(button(tr('login.in'), null, 'primary', () => signIn(p)));
-        }
+    if (login && !tuning && p.account) {
+        nodes.push(
+            el('p', 'account', tr('login.account', { name: p.account })),
+            button(tr('login.out'), null, 'soft', async () => {
+                await updatePlugin(p, p.enabled, false, {}, true);
+                await refresh();
+                toast(tr('login.signedOut'));
+            }),
+        );
     }
     for (const f of fields) {
+        let input, node;
         if (f.choices.length) {
             const values = f.choices.map((value) => [value, f.labels?.[value] || value]);
-            const input = choiceField(f.label, values, p.values[f.key]);
-            inputs.set(f.key, input);
-            nodes.push(input);
-            continue;
+            node = input = choiceField(f.label, values, p.values[f.key], (value) => showFields(f.key, value));
+        } else {
+            input = el('input');
+            input.autocomplete = 'off';
+            input.type = f.secret ? 'password' : 'text';
+            input.value = p.values[f.key] || '';
+            if (f.secret)
+                input.placeholder = p.provided.includes(f.key) ? tr('plugin.sessionSet') : tr('plugin.session');
+            node = el('label', '', el('span', '', f.label), input);
         }
-        const input = el('input');
-        input.autocomplete = 'off';
-        input.type = f.secret ? 'password' : 'text';
-        input.value = p.values[f.key] || '';
-        if (f.secret)
-            input.placeholder = p.provided.includes(f.key) ? tr('plugin.sessionSet') : tr('plugin.session');
-        inputs.set(f.key, input);
-        nodes.push(el('label', '', el('span', '', f.label), input));
+        const help = f.hint || Object.values(f.hints || {}).some(Boolean) ? hint('') : null;
+        controls.set(f.key, { input, node, help });
+        nodes.push(node, help);
+    }
+    showFields();
+    if (login && !p.account && p.enabled && !tuning) {
+        nodes.push(
+            button(tr('login.in'), null, 'primary', async () => {
+                const values = settingsValues();
+                const changed = Object.keys(values).some((key) => values[key] !== p.values[key]);
+                signIn(changed ? await updatePlugin(p, true, false, values) : p);
+            }),
+        );
     }
     async function update(enabled, forget = false, save = false) {
-        const values = save
-            ? Object.fromEntries([...inputs].map(([key, input]) => [key, input.value.trim()]))
-            : {};
+        const values = save ? settingsValues() : {};
         const info = await updatePlugin(p, enabled, forget, values);
         closeSheet();
         await refresh();

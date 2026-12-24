@@ -33,6 +33,8 @@ function localizePlugin(p) {
     }
     for (const f of m.fields) {
         f.label = dict['field.' + f.key] || f.label;
+        f.hint = dict['hint.' + f.key];
+        f.hints = Object.fromEntries(f.choices.map((value) => [value, dict['hint.' + f.key + '.' + value]]));
         f.labels = Object.fromEntries(
             f.choices.map((value) => [value, dict['choice.' + f.key + '.' + value] || value]),
         );

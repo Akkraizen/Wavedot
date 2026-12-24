@@ -36,6 +36,7 @@ tao = "0.37"
 gtk = "0.18"
 tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+lofty = "0.26"
 dirs = "7"
 base64 = "0.22"
 sha2 = "0.10"

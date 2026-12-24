@@ -86,7 +86,8 @@ component Snow inherits Rectangle {
         opacity: mod(index, 2) == 0 ? 0.26 : 0.15;
         width: (9 + mod(index * 7, 12)) * 1px;
         height: self.width;
-        x: (mod(index * 13, 26) + 0.5) / 26 * root.width + 30px * sin(self.life * 360deg) * (mod(index, 2) == 0 ? 1 : -1);
+        x: (mod(index * 13, 26) + 0.5) / 26 * root.width + 36px * (1 - abs(2 * self.life - 1)) * (mod(index, 2) == 0 ? 1 : -1);
+        transform-rotation: self.life * 200deg;
         y: self.life * (root.height + 48px) - 24px;
     }
 }
@@ -107,7 +108,7 @@ component NavItem inherits Tap {
                 height: 38px;
                 border-radius: 19px;
                 background: root.item.on ? Theme.tone : root.hover ? Theme.high : transparent;
-                animate background, width { duration: Theme.slow; easing: ease-out; }
+                animate background, width { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
                 Glyph {
                     name: root.item.icon;
                     color: root.item.on ? Theme.accent : Theme.text;
@@ -134,8 +135,12 @@ component Sheet inherits Rectangle {
     in property <int> page;
     in property <int> reveal: -1;
     in property <length> panel-width: 480px;
+    in property <bool> pops;
+    property <float> shown: 0;
     callback close;
     background: #0f0b1c88;
+    init => { self.shown = 1; }
+    animate shown { duration: !Theme.motion ? 0ms : root.pops ? 210ms : 250ms; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
     TouchArea {
         clicked => { root.close(); }
         scroll-event(event) => { accept }
@@ -143,6 +148,10 @@ component Sheet inherits Rectangle {
     panel := Rectangle {
         width: min(root.panel-width, root.width * 0.94);
         height: root.tall ? root.height * 0.88 : min(root.height * 0.9, head.preferred-height + body.preferred-height);
+        y: (root.height - self.height) / 2 + (root.pops ? 0px : (1 - root.shown) * 8px);
+        opacity: clamp(root.shown, 0, 1);
+        transform-scale-x: root.pops ? 0.96 + 0.04 * root.shown : 1;
+        transform-scale-y: root.pops ? 0.9 + 0.1 * root.shown : 1;
         border-radius: 34px;
         background: Theme.panel;
         clip: true;
@@ -250,6 +259,9 @@ export component App inherits Window {
     in property <string> toast;
     out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
     out property <int> columns-hint: floor(max(0px, root.width - 104px) / 1px);
+    property <float> glide: root.page;
+    property <float> arrival: max(0, 1 - (root.page - root.glide));
+    animate glide { duration: Theme.enter; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
     callback dismiss;
     callback dismiss-picker;
     callback back;
@@ -337,6 +349,10 @@ export component App inherits Window {
                     clip: true;
                     if Theme.snow && Theme.motion: Snow { }
                     VerticalLayout {
+                        y: (1 - root.arrival) * 8px;
+                        width: root.width - 104px;
+                        height: main.height;
+                        opacity: clamp(root.arrival, 0, 1);
                         padding-top: 32px;
                         if root.pinned.length > 0: VerticalLayout {
                             height: self.preferred-height;
@@ -376,6 +392,7 @@ export component App inherits Window {
             title: root.picker-title;
             blocks: root.picker;
             panel-width: 420px;
+            pops: true;
             close => { root.dismiss-picker(); }
         }
 

@@ -18,6 +18,9 @@ export global Theme {
     in property <bool> snow: false;
     out property <duration> quick: motion ? 170ms : 0ms;
     out property <duration> slow: motion ? 300ms : 0ms;
+    out property <duration> press: motion ? 70ms : 0ms;
+    out property <duration> enter: motion ? 320ms : 0ms;
+    out property <duration> sway: motion ? 500ms : 0ms;
     public pure function tint(index: int) -> color {
         index == 1 ? root.mint : index == 2 ? root.berry : root.tone
     }

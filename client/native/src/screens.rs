@@ -1179,6 +1179,7 @@ impl Core {
         options: Vec<Choice>,
         choose: impl Fn(&mut Core, &str) + 'static,
     ) {
+        let open = self.picker.as_ref().is_some_and(|p| p.title == title);
         let selected = options
             .iter()
             .find(|option| option.id == current)
@@ -1196,6 +1197,7 @@ impl Core {
                 .title(title)
                 .value(value)
                 .icon(icon)
+                .on(open)
                 .act(action),
         );
     }

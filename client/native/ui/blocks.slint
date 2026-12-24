@@ -119,7 +119,7 @@ component StationCard inherits Rectangle {
         height: 100%;
         for index in 36: Rectangle {
             property <float> level: 0.12 + 0.76 * pow(sin(index * 180deg * 3 / 35), 2) * (0.62 + 0.38 * cos(index * 21.77deg));
-            property <float> beat: (root.block.on || root.block.busy) && Theme.motion ? 0.88 + 0.37 * sin(animation-tick() / 1200ms * 180deg + index * 13deg) : 1;
+            property <float> beat: (root.block.on || root.block.busy) && Theme.motion ? 0.88 + 0.37 * sin(animation-tick() / 1200ms * 180deg + index * 12.75deg) : 1;
             x: index * bars.width / 36;
             width: bars.width / 36 * 0.62;
             height: root.height * self.level * self.beat;
@@ -144,12 +144,16 @@ component StationCard inherits Rectangle {
             Rectangle {
                 width: 66px;
                 height: 66px;
-                border-radius: root.block.on ? 20px : 33px;
+                border-radius: root.block.on ? 20px : root.block.secret ? 18px : 33px;
+                transform-rotation: root.block.secret ? -9deg : 0deg;
+                transform-scale: play.pressed && Theme.motion ? 0.965 : 1;
+                animate transform-scale { duration: play.pressed ? Theme.press : Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
                 background: root.block.secret ? Theme.pine : Theme.accent;
-                animate border-radius { duration: Theme.slow; easing: ease-out; }
+                animate border-radius { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
                 Glyph {
                     width: 30px;
                     height: 30px;
+                    transform-rotation: root.block.secret ? 9deg : 0deg;
                     name: root.block.icon;
                     color: root.block.secret ? Theme.mint : Theme.on-accent;
                 }
@@ -188,6 +192,14 @@ component Vinyl inherits Rectangle {
             border-radius: self.width / 2;
             border-width: 1px;
             border-color: #63d2b970;
+        }
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 200;
+            viewbox-height: 200;
+            commands: "M0 0ZM200 200ZM100 100 23 44Q46 12 86 6ZM100 100L177 156Q154 188 114 194Z";
+            fill: #8debd957;
         }
         Rectangle {
             width: 37%;
@@ -230,11 +242,13 @@ component Tile inherits Tap {
 
     if root.item.kind != "custom": Vinyl {
         heart: root.like;
-        width: (Theme.slim ? root.width * 0.54 : root.height * 1.1) * (root.hover && Theme.motion ? 1.09 : 1);
+        width: Theme.slim ? root.width * 0.54 : root.height * 1.1;
         height: self.width;
         x: root.width - self.width * 0.92;
         y: Theme.slim ? root.height - self.height * 0.8 : root.height * 0.1;
-        animate width { duration: Theme.slow; easing: ease-out; }
+        transform-rotation: root.hover && Theme.motion ? 2deg : root.like ? -15deg : 14deg;
+        transform-scale: root.hover && Theme.motion ? 1.08 : 1;
+        animate transform-rotation, transform-scale { duration: Theme.sway; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
     }
     if root.item.kind == "custom": Cover {
         width: root.height * 0.7;
@@ -242,6 +256,7 @@ component Tile inherits Tap {
         x: root.width - self.width - 14px;
         y: 14px;
         radius: root.height * 0.18;
+        transform-rotation: 9deg;
         source: root.item.cover;
         tint: root.item.tint;
         grow: root.hover;
@@ -282,7 +297,7 @@ component Tile inherits Tap {
             name: "right";
             color: root.like ? Theme.accent : Theme.pine;
             x: (parent.width - self.width) / 2 + (root.hover && Theme.motion ? 3px : 0px);
-            animate x { duration: Theme.slow; easing: ease-out-back; }
+            animate x { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
         }
     }
 }
@@ -633,6 +648,8 @@ component TrackCard inherits Rectangle {
     property <color> sleeve: track.tint == 1 ? #72dfcb : track.tint == 2 ? #ffa9c8 : #bda4ff;
     property <image> picture: track.cover == "" ? empty.source : Covers.get(track.cover, Covers.revision);
     border-radius: 34px;
+    transform-scale: (info.hover || like.hover || more.hover || credit.hover) && Theme.motion ? 1.025 : 1;
+    animate transform-scale { duration: Theme.motion ? 230ms : 0ms; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
     background: info.hover ? root.shade.darker(18%) : root.shade;
     animate background { duration: Theme.quick; }
 
@@ -755,7 +772,7 @@ component TrackCard inherits Rectangle {
         }
     }
 
-    Round {
+    like := Round {
         x: root.width - 112px;
         y: root.height - 60px;
         icon: "favorite";
@@ -765,7 +782,7 @@ component TrackCard inherits Rectangle {
         label: root.track.title;
         clicked => { Bridge.act(root.track.action, "like", ""); }
     }
-    Round {
+    more := Round {
         x: root.width - 60px;
         y: root.height - 60px;
         icon: "more";
@@ -886,7 +903,7 @@ component Portrait inherits Rectangle {
     border-radius: self.width * (root.squared ? 0.29 : 0.5);
     background: Theme.tint(root.tint);
     clip: true;
-    animate border-radius { duration: Theme.slow; easing: ease-out; }
+    animate border-radius { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
     empty := Image { visible: false; }
     if root.picture.width == 0: Rectangle {
         for index in 12: Rectangle {
@@ -999,6 +1016,7 @@ component StatsHero inherits Rectangle {
         height: 400px;
         x: root.width - 420px;
         y: -70px;
+        transform-rotation: 18deg;
     }
     VerticalLayout {
         x: 44px;
@@ -1038,6 +1056,7 @@ component Preview inherits Rectangle {
             Vinyl {
                 width: 80px;
                 height: 80px;
+                transform-rotation: 15deg;
             }
         }
         Meta {
@@ -1129,13 +1148,15 @@ component Choice inherits Tap {
                 height: 34px;
                 border-radius: 17px;
                 background: Theme.base;
+                transform-rotation: root.block.on ? 180deg : 0deg;
+                animate transform-rotation { duration: Theme.motion ? 230ms : 0ms; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
                 Glyph {
                     name: "down";
                     width: 20px;
                     height: 20px;
                     color: Theme.accent;
-                    y: (parent.height - self.height) / 2 + (root.hover && Theme.motion ? 2px : 0px);
-                    animate y { duration: Theme.slow; easing: ease-out; }
+                    y: (parent.height - self.height) / 2 + (root.hover && !root.block.on && Theme.motion ? 2px : 0px);
+                    animate y { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
                 }
             }
         }

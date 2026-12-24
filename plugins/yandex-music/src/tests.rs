@@ -31,3 +31,19 @@ fn seeking_to_a_partial_block_matches_continuous_playback() {
     }
     assert!(decrypt(&key[..8], 0, &mut encoded).is_err());
 }
+
+#[test]
+fn substituted_tracks_do_not_pass_the_identity_check() {
+    assert!(!matches_track(
+        &json!({"trackId":"99","realId":99,"preview":false}),
+        "123"
+    ));
+    assert!(!matches_track(&json!({}), "123"));
+    assert!(!matches_track(&json!({}), ""));
+    assert!(matches_track(&json!({"realId":"123"}), "123"));
+    let v = json!({"trackId":123,"codec":"flac","urls":["https://media.example.test/full"],"key":"00000000000000000000000000000000"});
+    assert!(matches_track(&v, "123"));
+    let audio = stream(&v).unwrap();
+    assert_eq!(audio.mime, Some("audio/flac"));
+    assert!(audio.transform.is_some());
+}

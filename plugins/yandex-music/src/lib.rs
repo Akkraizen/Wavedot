@@ -1,3 +1,4 @@
+mod fallback;
 mod login;
 mod network;
 mod wave;
@@ -215,19 +216,32 @@ impl Plugin for Music {
         ]))
         .await?;
         let info = &result["downloadInfo"];
-        let mut stream = Stream::remote(info["urls"][0].as_str().context("No stream")?)?;
-        stream.mime = Some(match text(info, "codec") {
-            "flac" => "audio/flac",
-            "mp3" => "audio/mpeg",
-            _ => "audio/mp4",
-        });
-        let key = hex::decode(text(info, "key"))?;
-        if !key.is_empty() {
-            ensure!(key.len() == 16, "Invalid key");
-            stream.transform = Some(Box::new(move |offset, bytes| decrypt(&key, offset, bytes)));
+        if !matches_track(info, key) {
+            return fallback::resolve(ctx, key, info).await;
         }
-        Ok(stream)
+        stream(info)
     }
+}
+
+fn matches_track(info: &Value, key: &str) -> bool {
+    let track = id(&info["trackId"]);
+    let real = id(&info["realId"]);
+    !key.is_empty() && (track == key || (track.is_empty() && real == key))
+}
+
+fn stream(info: &Value) -> Result<Stream> {
+    let mut stream = Stream::remote(info["urls"][0].as_str().context("No stream")?)?;
+    stream.mime = Some(match text(info, "codec") {
+        "flac" => "audio/flac",
+        "mp3" => "audio/mpeg",
+        _ => "audio/mp4",
+    });
+    let key = hex::decode(text(info, "key"))?;
+    if !key.is_empty() {
+        ensure!(key.len() == 16, "Invalid key");
+        stream.transform = Some(Box::new(move |offset, bytes| decrypt(&key, offset, bytes)));
+    }
+    Ok(stream)
 }
 
 #[cfg(test)]

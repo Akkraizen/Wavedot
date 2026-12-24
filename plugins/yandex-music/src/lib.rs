@@ -1,4 +1,5 @@
 mod login;
+mod network;
 mod wave;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ctr::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
@@ -77,6 +78,18 @@ fn decrypt(key: &[u8], offset: u64, bytes: &mut [u8]) -> Result<()> {
 
 #[async_trait]
 impl Plugin for Music {
+    fn network_route(&self, settings: &BTreeMap<String, String>) -> Result<NetworkRoute> {
+        network::route(settings)
+    }
+
+    fn artwork_hosts(&self) -> &'static [&'static str] {
+        &[
+            "music-avatars.music.yandex.net",
+            "avatars.yandex.net",
+            "avatars.mds.yandex.net",
+        ]
+    }
+
     fn locales(&self) -> &'static [(&'static str, &'static str)] {
         &[
             ("en", include_str!("locales/en.json")),
@@ -93,6 +106,12 @@ impl Plugin for Music {
             station: Some("Моя волна"),
             fields: vec![
                 Field::new("token", "OAuth token").secret(),
+                Field::new("route", "Connection")
+                    .choices(&["system", "ru", "direct", "proxy"])
+                    .before_login(),
+                Field::new("proxy", "Proxy URL")
+                    .when("route", "proxy")
+                    .before_login(),
                 Field::new("quality", "Quality").choices(&["nq", "lq", "lossless"]),
                 Field::new("mood", "Mood")
                     .choices(&["Any", "Happy", "Energetic", "Calm", "Sad"])

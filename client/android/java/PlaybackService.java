@@ -195,8 +195,9 @@ public final class PlaybackService extends Service {
         interrupted = transientLoss;
         requested = false;
         if (playing) {
-            PlaybackColors.track(0, 0);
+            media.setVolume(0, 0);
             media.pause();
+            PlaybackColors.track(0, 0);
             position = media.getCurrentPosition();
             playing = false;
             handler.removeCallbacks(progress);

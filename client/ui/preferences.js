@@ -200,7 +200,7 @@ function checkSleep() {
     if (loading) stopPlayback();
     else if (playing) {
         if (android) android.control(generation, 'pause', 0);
-        else audio.pause();
+        else pauseDesktop();
     }
     toast(tr('timer.done'));
     return true;

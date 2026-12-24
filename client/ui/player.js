@@ -3,21 +3,42 @@
 const android = window.WavedotAndroid;
 const audio = document.querySelector('audio');
 let audioGraph,
+    outputPaused = false,
     volume = 100,
     lastVolume = 100;
 
+function applyVolume() {
+    const level = outputPaused ? 0 : volume / 100;
+    if (audioGraph?.output) audioGraph.output.gain.value = level;
+    else audio.volume = level;
+    audio.muted = !level;
+}
+
+function pauseDesktop() {
+    outputPaused = true;
+    applyVolume();
+    audio.pause();
+}
+
+function playDesktop() {
+    outputPaused = false;
+    applyVolume();
+    return audio.play();
+}
+
 async function desktopAudio() {
-    if (!audioGraph) audioGraph = { context: new AudioContext() };
+    if (!audioGraph) audioGraph = { context: new AudioContext({ latencyHint: 'interactive' }) };
     const { context } = audioGraph;
     await context.resume();
     if (!audioGraph.source) {
         const output = context.createGain();
-        output.gain.value = volume / 100;
+        output.gain.value = 0;
         output.connect(context.destination);
         const source = context.createMediaElementSource(audio);
         source.connect(output);
         Object.assign(audioGraph, { source, output });
         audio.volume = 1;
+        applyVolume();
     }
     return audioGraph;
 }
@@ -41,9 +62,7 @@ function volumeControls() {
     function setVolume(value) {
         volume = value;
         if (volume) lastVolume = volume;
-        if (audioGraph?.output) audioGraph.output.gain.value = volume / 100;
-        else audio.volume = volume / 100;
-        audio.muted = !volume;
+        applyVolume();
         if (window.AudioContext && audioGraph?.context.state !== 'running')
             desktopAudio().catch(() => {});
         render();
@@ -115,7 +134,7 @@ function stopPlayback() {
     loaded = loading = playing = false;
     seconds = duration = 0;
     if (!android) {
-        audio.pause();
+        pauseDesktop();
         audio.removeAttribute('src');
         audio.load();
     }
@@ -134,7 +153,7 @@ async function startTrack() {
         android.begin(id, t.title, artistLabel(t));
         if (sleepUntil > 0) syncSleep();
     } else {
-        audio.pause();
+        pauseDesktop();
         audio.removeAttribute('src');
         audio.load();
     }
@@ -145,7 +164,7 @@ async function startTrack() {
         if (android) android.stream(id, response.stream, 1);
         else {
             audio.src = response.stream;
-            await audio.play();
+            await playDesktop();
         }
     } catch (e) {
         if (id !== generation || e.name === 'AbortError') return;
@@ -158,8 +177,8 @@ function toggle() {
     if (loading) return stopPlayback();
     if (!loaded) return startTrack();
     if (android) android.control(generation, playing ? 'pause' : 'play', 0);
-    else if (playing) audio.pause();
-    else return audio.play();
+    else if (audio.paused) return playDesktop();
+    else pauseDesktop();
 }
 function prev() {
     if (!options().skip_back && seconds > 4 && !live()) return seek(0);
@@ -222,6 +241,7 @@ function signal(event, pos, len) {
     if (event === 'pause' && loaded) {
         playing = false;
         loading = false;
+        seconds = pos;
         savePosition();
     }
     if (['playing', 'pause', 'ended'].includes(event)) drawPlayer();
@@ -234,8 +254,13 @@ if (android) {
 } else {
     for (const event of ['loadedmetadata', 'timeupdate', 'playing', 'pause', 'seeked', 'ended', 'error']) {
         audio.addEventListener(event, () => {
-            if (!audio.src || (event === 'error' && !audio.error) || (event === 'pause' && audio.ended))
-                return;
+            if (!audio.src || (event === 'error' && !audio.error)) return;
+            if (event === 'pause' && (audio.ended || !audio.paused)) return;
+            if (event === 'playing' && audio.paused) return;
+            if (event === 'playing' && outputPaused) {
+                outputPaused = false;
+                applyVolume();
+            }
             signal(event, audio.currentTime, Number.isFinite(audio.duration) ? audio.duration : 0);
         });
     }

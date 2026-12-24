@@ -199,6 +199,24 @@ async function desktopVolume() {
     assert.equal(audio.volume, 0.37);
     assert.equal(audio.muted, false);
     assert.equal(speaker().title, 'Mute');
+    vm.runInContext(
+        'library.queue.tracks = [{source:"private",key:"1",title:"Test"}]; loaded = playing = true; drawPlayer()',
+        desktop,
+    );
+    const calls = [];
+    audio.paused = false;
+    audio.pause = () => {
+        calls.push(['pause', audio.muted, audio.volume]);
+        audio.paused = true;
+    };
+    audio.play = () => {
+        calls.push(['play', audio.muted, audio.volume]);
+        audio.paused = false;
+    };
+    await document.querySelector('footer [title=Pause]').onclick();
+    assert.deepEqual(calls.at(-1), ['pause', true, 0]);
+    vm.runInContext('toggle()', desktop);
+    assert.deepEqual(calls.at(-1), ['play', false, 0.37]);
     const output = { gain: {}, connect() {} };
     const source = { connect: (node) => assert.equal(node, output) };
     desktop.AudioContext = desktop.window.AudioContext = class {
@@ -226,6 +244,18 @@ async function desktopVolume() {
     assert.equal(audio.muted, false);
     assert.equal(output.gain.value, 0.21);
     assert.equal(slider().style.getPropertyValue('--fill'), '21%');
+    vm.runInContext('toggle()', desktop);
+    assert.deepEqual(calls.at(-1), ['pause', true, 1]);
+    assert.equal(output.gain.value, 0);
+    adjust(43);
+    assert.equal(output.gain.value, 0);
+    vm.runInContext('toggle()', desktop);
+    assert.deepEqual(calls.at(-1), ['play', false, 1]);
+    assert.equal(output.gain.value, 0.43);
+    await speaker().onclick();
+    vm.runInContext('toggle(); toggle()', desktop);
+    assert.equal(audio.muted, true);
+    assert.equal(output.gain.value, 0);
 }
 async function click(q) {
     assert.ok($(q), q);

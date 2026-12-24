@@ -85,6 +85,7 @@ pub(crate) async fn start(State(host): State<Host>, Json(p): Json<Request>) -> A
         .get(&p.source)
         .filter(|e| {
             e.enabled
+                && e.status != "Invalid connection settings"
                 && e.manifest.api == wavedot_plugin_api::API_VERSION
                 && e.manifest.device_login.is_some()
         })

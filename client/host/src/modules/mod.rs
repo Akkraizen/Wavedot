@@ -31,6 +31,7 @@ async fn load(bytes: Bytes, enabled: bool) -> Result<Entry> {
     let guest = tokio::task::spawn_blocking(move || Guest::parse(&bytes)).await??;
     Ok(Entry {
         installed: Some(guest.info.clone()),
+        routed: None,
         manifest: guest.manifest(),
         plugin: Arc::new(guest),
         enabled,

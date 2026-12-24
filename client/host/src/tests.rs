@@ -1012,3 +1012,105 @@ async fn device_tracks_use_tags_duration_and_embedded_covers() {
     assert_eq!(favorite["library"]["favorites"][0]["cover"], cover);
     assert_eq!(api(&app, "state", Value::Null).await["device"], device);
 }
+
+#[tokio::test]
+async fn plugin_proxy_survives_restart_and_serves_media_ranges() {
+    use wavedot_plugin_api::NetworkRoute;
+
+    struct RoutedSource;
+
+    #[async_trait]
+    impl Plugin for RoutedSource {
+        fn manifest(&self) -> Manifest {
+            Manifest {
+                fields: vec![
+                    Field::new("endpoint", "Endpoint").when("route", "custom"),
+                    Field::new("route", "Route").choices(&["system", "custom"]),
+                ],
+                ..Manifest::new("routed", "Routed", "1")
+            }
+        }
+
+        fn artwork_hosts(&self) -> &'static [&'static str] {
+            &["images.invalid"]
+        }
+
+        fn network_route(&self, settings: &BTreeMap<String, String>) -> Result<NetworkRoute> {
+            if settings.get("route").is_some_and(|s| s == "custom") {
+                let url = settings
+                    .get("endpoint")
+                    .ok_or_else(|| anyhow::anyhow!("No proxy"))?;
+                Ok(NetworkRoute::Proxy(reqwest::Proxy::all(url)?))
+            } else {
+                Ok(NetworkRoute::System)
+            }
+        }
+
+        async fn load(&self, ctx: &Context) -> Result<()> {
+            if ctx.setting("route").ok() == Some("custom") {
+                ctx.http
+                    .get("http://catalog.invalid/check")
+                    .send()
+                    .await?
+                    .error_for_status()?;
+            }
+            Ok(())
+        }
+
+        async fn resolve(&self, _: &Context, _: &str) -> Result<Stream> {
+            Stream::remote("http://audio.invalid/track")
+        }
+    }
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let proxy = Router::new().fallback(
+        |uri: axum::http::Uri, headers: axum::http::HeaderMap| async move {
+            use axum::response::IntoResponse;
+            match uri.to_string().as_str() {
+                "http://catalog.invalid/check" => StatusCode::OK.into_response(),
+                "http://audio.invalid/track" if headers["range"] == "bytes=2-4" => (
+                    StatusCode::PARTIAL_CONTENT,
+                    [("content-range", "bytes 2-4/5")],
+                    "cde",
+                )
+                    .into_response(),
+                _ => StatusCode::BAD_REQUEST.into_response(),
+            }
+        },
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, proxy).await.unwrap() });
+    let root = tempfile::tempdir().unwrap();
+    let start = || router(root.path().into(), vec![Box::new(RoutedSource)], "session");
+    let app = start().await.unwrap();
+    let setup =
+        json!({"source":"routed","enabled":true,"values":{"route":"custom","endpoint":endpoint}});
+    let info = api(&app, "settings", setup).await;
+    assert_eq!(info["status"], "Ready");
+    assert_eq!(info["routed_artwork"], true);
+    let app = start().await.unwrap();
+    let track = json!({"source":"routed","key":"1"});
+    let ticket = api(&app, "resolve", track).await;
+    let path = format!("/session/{}", ticket["stream"].as_str().unwrap());
+    let (status, data) = call(&app, Method::GET, &path, Body::empty(), Some("bytes=2-4")).await;
+    assert_eq!(status, 206);
+    assert_eq!(data, b"cde");
+    for url in [
+        "https://other.invalid/img",
+        "https://images.invalid:8443/img",
+        "http://images.invalid/img",
+    ] {
+        let path = format!("/session/artwork?source=routed&url={url}");
+        assert_eq!(
+            call(&app, Method::GET, &path, Body::empty(), None).await.0,
+            400
+        );
+    }
+    let reset = json!({"source":"routed","enabled":true,"values":{"route":"system"}});
+    assert_eq!(api(&app, "settings", reset).await["routed_artwork"], false);
+    assert_eq!(
+        call(&app, Method::GET, &path, Body::empty(), None).await.0,
+        404
+    );
+    server.abort();
+}

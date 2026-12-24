@@ -48,8 +48,13 @@ pub(crate) async fn resolve(State(host): State<Host>, Json(id): Json<MediaId>) -
     }
     let client = registry
         .get(&source)
-        .filter(|e| e.installed.is_some())
-        .map(|e| e.ctx.http.clone())
+        .and_then(|e| {
+            if e.installed.is_some() {
+                Some(e.ctx.http.clone())
+            } else {
+                e.routed.as_ref().map(|r| r.audio.clone())
+            }
+        })
         .unwrap_or_else(|| host.audio.clone());
     let ticket = nonce();
     let mut tickets = host.tickets.lock().await;
@@ -206,4 +211,55 @@ async fn read(host: &Host, ticket: Arc<Ticket>, headers: HeaderMap) -> anyhow::R
             Ok(builder.body(Body::from_stream(chunks))?)
         }
     }
+}
+
+#[derive(Deserialize)]
+pub(super) struct Artwork {
+    source: String,
+    url: String,
+}
+
+pub(super) async fn artwork(State(host): State<Host>, Query(p): Query<Artwork>) -> Response {
+    let client = {
+        let registry = host.registry.lock().await;
+        let Some(entry) = registry.get(&p.source).filter(|e| e.enabled) else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let Some(network) = &entry.routed else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        if !registry::public_art(&p.url)
+            || !reqwest::Url::parse(&p.url).is_ok_and(|url| {
+                url.port().is_none()
+                    && url
+                        .host_str()
+                        .is_some_and(|h| entry.plugin.artwork_hosts().contains(&h))
+            })
+        {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        network.artwork.clone()
+    };
+    let Ok(response) = client.get(p.url).send().await else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    let mime = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !response.status().is_success()
+        || !matches!(
+            mime,
+            "image/jpeg" | "image/png" | "image/webp" | "image/avif"
+        )
+    {
+        return StatusCode::BAD_GATEWAY.into_response();
+    }
+    Response::builder()
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .body(Body::from_stream(response.bytes_stream()))
+        .unwrap()
 }

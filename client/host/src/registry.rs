@@ -9,6 +9,7 @@ pub(crate) struct Entry {
     pub manifest: Manifest,
     pub installed: Option<Arc<super::modules::Info>>,
     pub ctx: Context,
+    pub(super) routed: Option<super::network::Routed>,
     pub enabled: bool,
     pub revision: u64,
     pub account: Option<String>,
@@ -30,11 +31,7 @@ pub(crate) async fn register(
     prefs: &super::Preferences,
     root: &std::path::Path,
 ) -> Result<Registry> {
-    let http = reqwest::Client::builder()
-        .user_agent("Wavedot/0.1")
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(12))
-        .build()?;
+    let http = super::network::api().build()?;
     let mut registry = Registry::new();
     for plugin in plugins {
         let manifest = plugin.manifest();
@@ -62,6 +59,7 @@ pub(crate) async fn register(
             plugin: Arc::from(plugin),
             manifest,
             installed: None,
+            routed: None,
             ctx: Context {
                 http: http.clone(),
                 settings: Default::default(),
@@ -84,7 +82,14 @@ pub(crate) async fn register(
         super::login::restore(root, &mut entry).await;
         registry.insert(id.into(), entry);
     }
-    futures_util::future::join_all(registry.values_mut().map(Entry::reload)).await;
+    futures_util::future::join_all(registry.values_mut().map(|entry| async move {
+        if entry.configure_network().is_err() {
+            entry.status = "Invalid connection settings";
+        } else {
+            entry.reload().await;
+        }
+    }))
+    .await;
     Ok(registry)
 }
 
@@ -132,6 +137,7 @@ impl Entry {
             })
             .collect();
         json!({"manifest":manifest,"mix":self.plugin.mix_scope(&self.ctx).is_some(),"locales":locales,"installed":self.installed.as_deref(),"account":self.account,"enabled":self.enabled,"status":self.status,"values":self.public_settings(),
+            "routed_artwork":!self.plugin.artwork_hosts().is_empty() && (self.routed.is_some() || self.status == "Invalid connection settings"),
             "provided":self.ctx.settings.keys().collect::<Vec<_>>()})
     }
     pub async fn reload(&mut self) {

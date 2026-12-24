@@ -3,6 +3,7 @@ mod login;
 mod media;
 mod mix;
 mod modules;
+mod network;
 mod registry;
 mod routes;
 mod station;
@@ -92,10 +93,7 @@ async fn router(root: PathBuf, plugins: Vec<Box<dyn Plugin>>, token: &str) -> Re
     let host = Arc::new(App {
         root,
         music,
-        audio: reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(8))
-            .read_timeout(Duration::from_secs(20))
-            .build()?,
+        audio: network::audio().build()?,
         state: Mutex::new(data),
         registry: Mutex::new(plugins),
         tickets: Default::default(),
@@ -123,6 +121,7 @@ async fn router(root: PathBuf, plugins: Vec<Box<dyn Plugin>>, token: &str) -> Re
         .route("/lyrics", post(routes::lyrics))
         .route("/mirror", post(routes::mirror))
         .route("/files", post(routes::files))
+        .route("/artwork", get(media::artwork))
         .route("/resolve", post(media::resolve))
         .route("/media/{key}", get(media::serve))
         .route("/{file}", get(routes::asset))

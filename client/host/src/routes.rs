@@ -147,6 +147,9 @@ pub(super) async fn configure(State(host): State<Host>, Json(p): Json<Settings>)
             entry.ctx.settings.insert(key, value);
         }
     }
+    entry
+        .configure_network()
+        .map_err(|_| bad("Invalid connection settings"))?;
     entry.reload().await;
     let mut state = host.state.lock().await;
     let mut next = state.clone();

@@ -105,6 +105,12 @@ Use `python3 scripts/test-extraction.py` from the Wavedot root to verify a build
 - A lyrics provider can return plain text or timestamped LRC. Implement `like` when advertising remote likes. The host handles favorites independently.
 - UI contributions use the manifest. The client owns layout, interaction and navigation. No plugin-specific UI code is needed.
 
+## Connection settings
+
+A native plugin can implement `Plugin::network_route` to validate settings and select `NetworkRoute::System` (default), `Direct` or `Proxy`. Enable the SDK's `socks` feature for SOCKS support. Use `ctx.http` for all provider requests. The host applies the same route to audio tickets and retains separate streaming timeouts. To route public covers with the plugin, return trusted exact hostnames from `Plugin::artwork_hosts`. Custom routes then fetch covers over HTTPS on port 443 with redirects disabled. The WebAssembly network policy remains separate.
+
+Use `Field::before_login()` for connection settings that must be visible before device authorization. Use `Field::when(key, value)` to show an optional field for a specific choice. Validate conditional requirements in the plugin. Hidden settings may retain their saved values.
+
 ## Device authorization
 
 Set `Manifest.device_login` to a [DeviceLogin](../core/plugin-api/src/login.rs) with the key of a required secret field and a public HTTPS verification URL. Implement `start_login` to request a short-lived code and `poll_login` to exchange the private device code. Return `LoginResult::Authorized` with the access token and a display name after verifying the account. The host checks the new context through `load` before activating it.

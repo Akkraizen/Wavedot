@@ -54,6 +54,19 @@ In **Settings → Sources**, enable **Yandex Music** and tap the plugin name. Ch
 
 For a build with device authorization, supply the application's OAuth client secret via `WAVEDOT_YANDEX_CLIENT_SECRET` at build time or put the value alone in the untracked file `plugins/yandex-music/device-secret.local`. Set `WAVEDOT_YANDEX_CLIENT_ID` to override the default device client ID. These values are compiled into the binary. Only use a client intended for distribution. A checkout without the client secret falls back to manual entry of a session-only OAuth token.
 
+If Yandex Music returns a different recording, the plugin checks the catalog for an alternate ID. If neither ID matches, it requests a full MP3 and checks its estimated duration against the catalog before playback. This fallback can reduce quality and add startup time. If the check fails, the player reports that it could not open the track.
+
+### Choose a connection for Yandex Music
+
+Open **Settings → Sources → Yandex Music → Connection**. You can set this before signing in. Save the change or choose **Sign in** to apply it. The selection only affects Yandex Music. It covers device authorization requests, search, favorites, My Wave, audio and supported covers. The verification page opens in your browser and uses its connection.
+
+- **System / VPN** follows the normal network route. This is the default.
+- **RU · SOCKS5** uses `socks5h://127.0.0.1:2081` for both requests and name resolution. Configure a local SOCKS inbound on this device and route its tag to Direct in Throne. This requires an existing Russian connection. Wavedot does not start the proxy or fall back to the VPN if it stops.
+- **Direct** disables application proxies. On Linux, Wavedot also tries to bind to the default IPv4 gateway interface when you apply the setting or launch the app. A VPN can still capture connections, especially on Android. This mode requires an existing Russian connection to give you a Russian IP.
+- **Custom proxy** accepts a trusted HTTP, HTTPS, SOCKS5 or SOCKS5H proxy address such as `socks5h://127.0.0.1:1080`. Use SOCKS5H for proxy-side DNS. The address is saved in the library. Credentials, query strings and paths are rejected. If the proxy fails, requests fail without retrying over the system route.
+
+Changing source settings stops current playback for that source. Start the track or station again after saving.
+
 ### My Wave
 
 Open **Library → My Wave** to start a personalized Yandex Music station. Tap the card again to pause or resume. The sliders let you choose a mood, music selection and language. Choose **Play** to save those preferences and start a fresh station.

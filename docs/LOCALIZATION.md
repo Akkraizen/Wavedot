@@ -16,7 +16,7 @@ Native Android labels live in `client/android/res/values/strings.xml` and `value
 
 Native plugins can implement the optional `Plugin::locales` method. Return language codes paired with JSON strings embedded with `include_str!`. Keep the files in the plugin's own `src/locales` directory. The host includes the catalogs with the plugin view. Missing labels fall back to English and then to the manifest.
 
-Use the manifest property name for `name`, `description`, `screen`, `section`, `station` or `action`. Use `field.<key>` for a field and `choice.<key>.<value>` for an option. Translate only the display text. A saved option always uses the original value. Installable WebAssembly sources retain their supplied labels.
+Use the manifest property name for `name`, `description`, `screen`, `section`, `station` or `action`. Use `field.<key>` for a field and `choice.<key>.<value>` for an option. Use optional `hint.<key>` or `hint.<key>.<value>` for field help or advice specific to the selected option. Translate only the display text. A saved option always uses the original value. Installable WebAssembly sources retain their supplied labels.
 
 ## Adding a language
 

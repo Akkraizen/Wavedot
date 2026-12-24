@@ -3,6 +3,9 @@
 ## HIGH - P1/3
 
 - Verify real service responses, sign-in, personalized station playback and feedback, long libraries and ranged playback using test accounts and recorded fixtures.
+- Verify Yandex Music routing with a trusted remote proxy and Android VPN settings. Test switching Wi-Fi networks during playback.
+- Check the Yandex Music MP3 fallback with tagged files, variable bitrates and short songs close in length to a substituted clip.
+- Measure pause latency on Bluetooth headsets and Android devices with beat analysis enabled.
 - Verify beat mode, permission denial and audio effect availability on Android devices. Test screen-off transitions, headset controls, file selection and activity recreation on Android hardware. Move queue advancement out of the WebView.
 - Add publisher signatures, verified distribution and permission change summaries for WebAssembly source updates.
 - Add system credential storage for opt-in session restoration.

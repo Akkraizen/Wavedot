@@ -266,6 +266,7 @@
     "error.likes": "Likes unavailable",
     "error.limit": "Remove a plugin first. Up to 128 can be installed.",
     "error.connectionSettings": "Invalid connection settings",
+    "error.artwork": "Invalid artwork",
     "error.choice": "Invalid choice",
     "error.remove": "Only installed plugins can be removed",
     "error.query": "Missing query",

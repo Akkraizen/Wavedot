@@ -6,7 +6,7 @@ mod stream;
 pub use anyhow::{anyhow, bail, ensure, Context as ErrorContext, Result};
 pub use async_trait::async_trait;
 pub use login::{DeviceCode, DeviceLogin, LoginResult};
-pub use manifest::{Block, Field, Manifest, Panel, Slot, API_VERSION};
+pub use manifest::{Block, Field, Manifest, Palette, Panel, Slot, Theme, Tint, API_VERSION};
 pub use reqwest::{self, Url};
 pub use serde_json::{json, Value};
 pub use station::{PlaybackEvent, Station};

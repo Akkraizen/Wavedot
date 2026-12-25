@@ -1,11 +1,11 @@
-import { ListView, Palette } from "std-widgets.slint";
-import { Theme, Icons, Covers, Words, Bridge } from "theme.slint";
+import { Palette } from "std-widgets.slint";
+import { Theme, Icons, Covers, Words, Bridge, Shelf } from "theme.slint";
 import { Block, Item, TrackItem } from "model.slint";
 import { Glyph, Round, Tap } from "controls.slint";
 import { BlockView } from "blocks.slint";
 import { Footer, Player } from "player.slint";
 
-export { Theme, Icons, Covers, Words, Bridge, Player, Block, Item, TrackItem }
+export { Theme, Icons, Covers, Words, Bridge, Shelf, Player, Block, Item, TrackItem }
 
 component Bar inherits Rectangle {
     in-out property <length> offset;
@@ -14,11 +14,13 @@ component Bar inherits Rectangle {
     property <length> reach: max(1px, root.content - root.page);
     property <length> size: max(44px, root.height * min(1, root.page / max(1px, root.content)));
     property <length> grabbed;
+    property <length> slid;
+    property <length> rest: (root.height - root.size) * clamp(-root.offset / root.reach, 0, 1);
     width: 12px;
     visible: root.content > root.page + 1px;
     Rectangle {
         x: (root.width - self.width) / 2;
-        y: (root.height - root.size) * clamp(-root.offset / root.reach, 0, 1);
+        y: area.pressed ? root.slid : root.rest;
         width: area.has-hover || area.pressed ? 8px : 6px;
         height: root.size;
         border-radius: self.width / 2;
@@ -28,19 +30,22 @@ component Bar inherits Rectangle {
     area := TouchArea {
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                root.grabbed = self.mouse-y - (root.height - root.size) * clamp(-root.offset / root.reach, 0, 1);
+                root.slid = root.rest;
+                root.grabbed = self.mouse-y - root.rest;
                 if root.grabbed < 0px || root.grabbed > root.size {
                     root.grabbed = root.size / 2;
                 }
             }
         }
         moved => {
-            root.offset = -root.reach * clamp((self.mouse-y - root.grabbed) / max(1px, root.height - root.size), 0, 1);
+            root.slid = clamp(self.mouse-y - root.grabbed, 0px, root.height - root.size);
+            root.offset = -root.reach * clamp(root.slid / max(1px, root.height - root.size), 0, 1);
         }
     }
 }
 
 component Feed inherits Rectangle {
+    in property <int> shelf;
     in property <[Block]> blocks;
     in property <length> side;
     in property <bool> sheet;
@@ -48,31 +53,62 @@ component Feed inherits Rectangle {
     in property <int> reveal: -1;
     in property <length> limit: 1200px;
     property <length> inset: max(root.side, (root.width - root.limit) / 2);
-    changed page => { list.content-y = 0; }
-    list := ListView {
+    property <length> total: Shelf.top(root.shelf, root.blocks.length, Shelf.revision);
+    property <int> slots: min(root.blocks.length, ceil(root.height / 44px) + 4);
+    property <int> first: clamp(Shelf.at(root.shelf, -list.content-y, Shelf.revision) - 2, 0, root.blocks.length - root.slots);
+    property <bool> measuring;
+    accessible-role: AccessibleRole.list;
+    changed slots => { root.measuring = false; }
+    Timer {
+        interval: 1ms;
+        running: !root.measuring;
+        triggered => { root.measuring = true; }
+    }
+    list := Flickable {
         width: 100%;
         height: 100%;
-        vertical-scrollbar-policy: always-off;
-        horizontal-scrollbar-policy: always-off;
-        for block in root.blocks: Rectangle {
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: max(self.height, root.total);
+        for slot in root.slots: cell := Rectangle {
+            property <int> index: root.first + mod(slot - root.first, root.slots);
+            property <length> gap: root.measuring ? self.height - Shelf.tall(root.shelf, self.index, Shelf.revision) : 0px;
+            x: 0;
+            y: Shelf.top(root.shelf, self.index, Shelf.revision);
+            width: root.width;
+            height: view.preferred-height;
+            changed gap => {
+                if abs(self.gap / 1px) > 0.1 {
+                    list.content-y -= Shelf.measured(root.shelf, self.index, self.height, -list.content-y);
+                }
+            }
             view := BlockView {
                 x: root.inset;
+                y: 0;
                 width: root.width - 2 * root.inset;
-                block: block;
+                height: self.preferred-height;
+                block: root.blocks[cell.index];
                 sheet: root.sheet;
             }
-            height: view.preferred-height;
         }
     }
+    changed page => { list.content-y = 0; }
     changed reveal => {
         if root.reveal >= 0 {
-            list.ensure-row-visible(root.reveal, smooth);
+            root.show-row(Shelf.top(root.shelf, root.reveal, Shelf.revision), Shelf.top(root.shelf, root.reveal + 1, Shelf.revision));
+        }
+    }
+    function show-row(top: length, bottom: length) {
+        if top < -list.content-y {
+            list.scroll-to({ x: 0px, y: top }, ScrollBehavior.smooth);
+        } else if bottom > root.height - list.content-y {
+            list.scroll-to({ x: 0px, y: bottom - root.height }, ScrollBehavior.smooth);
         }
     }
     Bar {
         x: root.width - self.width - 2px;
         height: 100%;
-        content: list.content-height;
+        content: root.total;
         offset <=> list.content-y;
     }
 }
@@ -86,7 +122,7 @@ component Snow inherits Rectangle {
         opacity: mod(index, 2) == 0 ? 0.26 : 0.15;
         width: (9 + mod(index * 7, 12)) * 1px;
         height: self.width;
-        x: (mod(index * 13, 26) + 0.5) / 26 * root.width + 36px * (1 - abs(2 * self.life - 1)) * (mod(index, 2) == 0 ? 1 : -1);
+        x: (mod(index * 11, 26) + mod(index * 7, 10) / 10) / 26 * root.width + 36px * (1 - abs(2 * self.life - 1)) * (mod(index, 2) == 0 ? 1 : -1);
         transform-rotation: self.life * 200deg;
         y: self.life * (root.height + 48px) - 24px;
     }
@@ -202,6 +238,7 @@ component Sheet inherits Rectangle {
             }
         }
         if root.tall: Feed {
+            shelf: 4;
             y: head.preferred-height;
             width: 100%;
             height: parent.height - self.y - 12px;
@@ -363,6 +400,7 @@ export component App inherits Window {
                             for block in root.pinned: BlockView { block: block; }
                         }
                         Feed {
+                            shelf: 2;
                             vertical-stretch: 1;
                             side: 28px;
                             page: root.page;
@@ -419,12 +457,13 @@ export component App inherits Window {
 
 export component Tray inherits SystemTrayIcon {
     in property <[string]> labels;
+    in property <image> picture: @image-url("../../android/res/drawable-nodpi/icon.png");
     callback show-window;
     callback previous;
     callback toggle;
     callback next;
     callback quit;
-    icon: @image-url("../../android/res/drawable-nodpi/icon.png");
+    icon: root.picture;
     tooltip: "Wavedot";
     title: "Wavedot";
     clicked => { root.show-window(); }

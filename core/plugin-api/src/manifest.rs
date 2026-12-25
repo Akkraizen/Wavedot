@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -33,6 +34,46 @@ pub struct Panel {
     pub description: String,
     #[serde(default)]
     pub blocks: Vec<Block>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tint {
+    Background,
+    Surface,
+    Raised,
+    Text,
+    Muted,
+    Accent,
+    OnAccent,
+    Tone,
+    Mint,
+    OnMint,
+    Berry,
+    OnBerry,
+}
+
+pub type Palette = BTreeMap<Tint, String>;
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Theme {
+    #[serde(default)]
+    pub light: Palette,
+    #[serde(default)]
+    pub dark: Palette,
+}
+
+impl Theme {
+    pub fn valid(&self) -> bool {
+        let mut colors = self.light.values().chain(self.dark.values()).peekable();
+        colors.peek().is_some()
+            && colors.all(|color| {
+                color.len() == 7
+                    && color.starts_with('#')
+                    && color.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
+            })
+    }
 }
 
 pub const API_VERSION: u32 = 1;
@@ -106,6 +147,7 @@ pub struct Manifest {
     pub section: Option<&'static str>,
     pub action: Option<&'static str>,
     pub accent: Option<&'static str>,
+    pub theme: Option<Theme>,
 }
 
 impl Manifest {
@@ -129,6 +171,7 @@ impl Manifest {
             section: None,
             action: None,
             accent: None,
+            theme: None,
         }
     }
 }

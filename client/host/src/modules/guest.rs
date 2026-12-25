@@ -20,6 +20,8 @@ pub(crate) struct Info {
     live: bool,
     #[serde(default)]
     panels: Vec<wavedot_plugin_api::Panel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    theme: Option<wavedot_plugin_api::Theme>,
 }
 
 impl Info {
@@ -45,8 +47,15 @@ impl Info {
         let ui_only = self.hosts.is_empty();
         ensure!(
             self.hosts.len() <= 8
-                && (!ui_only || (!self.search && !self.live && !self.panels.is_empty())),
+                && (!ui_only
+                    || (!self.search
+                        && !self.live
+                        && (!self.panels.is_empty() || self.theme.is_some()))),
             "Invalid host list"
+        );
+        ensure!(
+            self.theme.as_ref().is_none_or(|theme| theme.valid()),
+            "Invalid theme"
         );
         let mut ids = std::collections::HashSet::new();
         ensure!(
@@ -203,6 +212,7 @@ impl Plugin for Guest {
             live: self.info.live,
             panels: self.info.panels.clone(),
             search: self.info.search,
+            theme: self.info.theme.clone(),
             ..Manifest::new("wasm", "WebAssembly", "1")
         }
     }
@@ -257,6 +267,31 @@ mod tests {
         assert!(info.validate().is_err());
         info.panels[0].blocks.clear();
         assert!(info.validate().is_err());
+    }
+    #[test]
+    fn theme_only_modules_declare_known_colors() {
+        let check = |theme: Value| {
+            serde_json::from_value::<Info>(json!({"api":1,"id":"wasm-look","name":"Look","version":"1","description":"Example","hosts":[],"theme":theme}))
+                .is_ok_and(|info| info.validate().is_ok())
+        };
+        assert!(check(
+            json!({"dark":{"background":"#101413","on_accent":"#00382E"}})
+        ));
+        assert!(check(json!({"light":{"accent":"#006b5a"},"dark":{}})));
+        for theme in [
+            Value::Null,
+            json!({}),
+            json!({"dark":{}}),
+            json!({"dark":{"accent":"red"}}),
+            json!({"dark":{"accent":"#fff"}}),
+            json!({"dark":{"accent":"#12345g"}}),
+            json!({"dark":{"accent":"#é1234"}}),
+            json!({"dark":{"accent":"url(https://example.org)"}}),
+            json!({"dark":{"shadow":"#000000"}}),
+            json!({"sepia":{"accent":"#000000"}}),
+        ] {
+            assert!(!check(theme.clone()), "{theme}");
+        }
     }
     #[test]
     fn exact_hosts_only() {

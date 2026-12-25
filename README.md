@@ -42,7 +42,7 @@ Up to 200 recommendations per station and catalog cursors are stored with the li
 
 ### Install a source
 
-Go to **Settings → Plugins → Add plugin**. Choose a Wavedot `.wasm` file, check the author’s published SHA-256 and the requested websites, then tap **Install**. Find it in **Sources → Installed**. The first three enabled catalog sections are also shown in Library. Use the same button to replace it with a new version. Tap its name to remove it. Only install modules from authors you trust.
+Go to **Settings → Plugins → Add plugin**. Choose a Wavedot `.wasm` file, check the author’s published SHA-256 and the requested websites, then tap **Install**. Find it in **Sources → Installed**. The first three enabled catalog sections are also shown in Library. Use the same button to replace it with a new version. Tap its name to remove it. A plugin can also [recolor the interface](docs/PLUGINS.md#color-themes) while it is enabled. Only install modules from authors you trust.
 
 [Build the sample radio and interface plugins](docs/PLUGINS.md#installable-webassembly-sources) with Rust. The same file runs on desktop and Android.
 
@@ -110,7 +110,7 @@ cargo run -p wavedot-native -- ~/Music
 
 The optional argument adds a folder, with its subfolders, to the device list for that run. The client shares its data directory with the WebView client, so close one before opening the other.
 
-On Windows 11 the system title bar and border follow the app theme. The window keeps its native frame, so snapping, the system menu, shadows and resizing are unchanged. Windows 10 only switches the title bar between light and dark.
+On Windows the tray menu follows the light or dark app theme. On Windows 11 the system title bar and border follow it too. The window keeps its native frame, so snapping, the system menu, shadows and resizing are unchanged. Windows 10 only switches the title bar between light and dark.
 
 It plays MP3, FLAC, AAC and ALAC in M4A, Vorbis and WAV from files and streams. Opus is not supported yet. Linux builds also need the ALSA and Fontconfig development packages, and file dialogs use the desktop portal. Media keys and Android are not covered.
 

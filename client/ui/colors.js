@@ -139,7 +139,8 @@ function syncColors() {
                 : 'static';
     const id = mode === 'beat' ? generation : 0;
     const root = document.documentElement;
-    const key = [mode, id, library.accent, root.classList.contains('dark')].join('/');
+    const own = JSON.stringify(pluginColors());
+    const key = [mode, id, library.accent, root.classList.contains('dark'), own].join('/');
     if (effect?.key !== key) {
         if (effect) {
             clearTimeout(effect.timer);
@@ -152,7 +153,7 @@ function syncColors() {
             mode,
             id,
             key,
-            hue: accentHue(library.accent),
+            hue: accentHue(library.accent || pluginColors().accent),
             average: 0,
             previous: 0,
             last: 0,

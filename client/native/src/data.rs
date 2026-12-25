@@ -48,6 +48,14 @@ pub struct Manifest {
     pub section: Option<String>,
     pub action: Option<String>,
     pub accent: Option<String>,
+    pub theme: Option<Theme>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Theme {
+    pub light: Texts,
+    pub dark: Texts,
 }
 
 #[derive(Clone, Default, Deserialize)]

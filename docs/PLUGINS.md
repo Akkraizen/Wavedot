@@ -15,7 +15,9 @@ rustc --edition 2021 --target wasm32-unknown-unknown --crate-type cdylib \
   -C opt-level=s -C panic=abort -C strip=symbols examples/wasm/radio.rs -o dist/SampleRadio.wasm
 rustc --edition 2021 --target wasm32-unknown-unknown --crate-type cdylib \
   -C opt-level=s -C panic=abort -C strip=symbols examples/wasm/desk.rs -o dist/Desk.wasm
-sha256sum dist/SampleRadio.wasm dist/Desk.wasm
+rustc --edition 2021 --target wasm32-unknown-unknown --crate-type cdylib \
+  -C opt-level=s -C panic=abort -C strip=symbols examples/wasm/theme.rs -o dist/Forest.wasm
+sha256sum dist/SampleRadio.wasm dist/Desk.wasm dist/Forest.wasm
 ```
 
 Open **Settings → Plugins → Add plugin**, select the file and review the host list before installing. Open the arrow next to **Sample Radio** in **Sources** and play **Groove Salad**. This example connects to a third-party public stream only during playback. It filters searches locally.
@@ -40,7 +42,31 @@ Use `Manifest.panels` in Rust or the optional `panels` array in WebAssembly meta
 - Slots are `library`, `settings`, `player`, `track` and `artist`.
 - Blocks are `player`, `timer`, `queue`, `favorites`, `recent`, `artists`, `search` and `catalog`. Omitted or empty blocks default to the catalog. An optional `description` appears above the blocks.
 - The client renders the controls and handles user actions. The module receives no library content, credentials, DOM access or executable script slot. A catalog receives the panel ID. Native plugins implement `Plugin::panel` and may paginate with the cursor. Native labels may use `panel.<id>.label` and `panel.<id>.description` in plugin catalogs.
-- WebAssembly panels use unique IDs following field key rules. A module can declare up to 16 panels with each block used once per panel. Labels are limited to 100 bytes and descriptions to 512 bytes. For a UI-only module use `hosts: []`, no live or search capability, and explicit blocks without catalogs.
+- WebAssembly panels use unique IDs following field key rules. A module can declare up to 16 panels with each block used once per panel. Labels are limited to 100 bytes and descriptions to 512 bytes. For a UI-only module use `hosts: []`, no live or search capability, and a theme or explicit blocks without catalogs.
+
+### Color themes
+
+The [theme example](../examples/wasm/theme.rs) recolors the whole interface without network access. Change its ID, name and colors to make your own.
+
+Use `Manifest.theme` in Rust or the optional `theme` object in WebAssembly metadata. It has a `light` and a `dark` palette. Each palette applies in its own mode, and colors you leave out keep their default.
+
+```json
+"theme": {
+  "dark": { "background": "#0d1512", "text": "#dfe9e3", "accent": "#8fdcb4", "on_accent": "#00391f" }
+}
+```
+
+| Color | Used for |
+|---|---|
+| `background`, `surface`, `raised` | Page, navigation and player, cards and controls |
+| `text`, `muted` | Primary and secondary text |
+| `accent`, `on_accent`, `tone` | Main buttons, their content, selected items |
+| `mint`, `on_mint`, `berry`, `on_berry` | The two extra tile and cover colors with their content |
+
+- Colors use the `#rrggbb` form. A module with an unknown color name, another format or no colors at all is rejected.
+- Enabling the plugin applies the theme, and disabling or removing it restores the default colors. With several enabled themes, the first one by plugin ID applies.
+- An accent the listener picks in Appearance replaces `accent`, `on_accent` and `tone`. The black background option replaces the three background colors in dark mode.
+- A theme can be the only feature of a module with `hosts: []`. Keep text readable against each background, since the client does not correct contrast.
 
 ### WebAssembly API 1
 

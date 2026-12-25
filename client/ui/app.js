@@ -164,10 +164,38 @@ function theme() {
     for (const key of ['black', 'round_art', 'compact', 'reduced_motion'])
         root.classList.toggle(key, !!options()[key]);
     for (const list of $$('.tracks')) list.classList.toggle('track-grid', !options().compact);
+    pluginTheme();
     const snow = $('.snowfall');
     if (options().hide_snow || options().reduced_motion) snow?.remove();
     else if (!snow) snowfall();
     syncColors();
+}
+const tintNames = {
+    background: '--base',
+    surface: '--panel',
+    raised: '--high',
+    text: '--text',
+    muted: '--muted',
+    mint: '--mint',
+    on_mint: '--pine',
+    berry: '--berry',
+    on_berry: '--jam',
+};
+function pluginColors() {
+    const theme = data?.plugins.find((p) => p.status === 'Ready' && p.manifest.theme)?.manifest.theme;
+    const dark = document.documentElement.classList.contains('dark');
+    const colors = Object.entries(theme?.[dark ? 'dark' : 'light'] || {});
+    return Object.fromEntries(colors.filter(([, color]) => /^#[0-9a-f]{6}$/i.test(color)));
+}
+function pluginTheme() {
+    const { style, classList } = document.documentElement;
+    const colors = pluginColors();
+    const black = classList.contains('dark') && classList.contains('black');
+    for (const [key, name] of Object.entries(tintNames)) {
+        if (colors[key] && !(black && ['background', 'surface', 'raised'].includes(key)))
+            style.setProperty(name, colors[key]);
+        else style.removeProperty(name);
+    }
 }
 function staticAccent() {
     const root = document.documentElement;
@@ -178,7 +206,17 @@ function staticAccent() {
         root.style.setProperty('--accent', dark ? mix('white', 53) : mix('black', 83));
         root.style.setProperty('--tone', dark ? mix('#211f26', 32) : mix('white', 21));
         root.style.setProperty('--on', dark ? '#15121d' : '#fff');
-    } else for (const k of ['--accent', '--tone', '--on']) root.style.removeProperty(k);
+    } else {
+        const colors = pluginColors();
+        for (const [key, name] of [
+            ['accent', '--accent'],
+            ['tone', '--tone'],
+            ['on_accent', '--on'],
+        ]) {
+            if (colors[key]) root.style.setProperty(name, colors[key]);
+            else root.style.removeProperty(name);
+        }
+    }
 }
 function nav() {
     const brand = el('div', 'brand', 'Wavedot');

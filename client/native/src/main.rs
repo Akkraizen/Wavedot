@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod audio;
+mod badge;
 mod core;
 mod covers;
 mod data;
@@ -10,6 +11,7 @@ mod page;
 mod player;
 mod screens;
 mod sheets;
+mod shelf;
 mod station;
 mod stream;
 mod theme;
@@ -29,6 +31,7 @@ use std::{path::PathBuf, time::Duration};
 const APP_ID: &str = "space.wavedot.riir";
 
 fn connect(window: &ui::App) {
+    shelf::connect(window);
     ui::Icons::get(window).on_path(|name| icons::path(&name).into());
     ui::Covers::get(window).on_get(|key, _| covers::get(&key));
     ui::Words::get(window).on_get(|key, _| words::tr(&key).into());
@@ -84,6 +87,9 @@ fn connect(window: &ui::App) {
 
 fn tray(window: &ui::App) -> Option<ui::Tray> {
     let tray = ui::Tray::new().ok()?;
+    if let Some(picture) = badge::tray() {
+        tray.set_picture(picture);
+    }
     let weak = window.as_weak();
     tray.on_show_window(move || {
         if let Some(window) = weak.upgrade() {

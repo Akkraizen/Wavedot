@@ -1,4 +1,4 @@
-use crate::{core::Core, ui, words::tr};
+use crate::{core::Core, shelf, ui, words::tr};
 use slint::{Model, ModelRc, VecModel};
 use std::rc::Rc;
 
@@ -203,6 +203,7 @@ impl Surface {
     pub fn show(&mut self, page: Page) {
         let Page { rows, acts, .. } = page;
         self.acts = acts;
+        shelf::arrange(self.offset / SPAN, &rows);
         while self.rows.len() > rows.len() {
             self.rows.pop();
             self.model.remove(self.rows.len());
@@ -221,6 +222,7 @@ impl Surface {
         self.rows.clear();
         self.acts.clear();
         self.model.set_vec(vec![]);
+        shelf::arrange(self.offset / SPAN, &[]);
     }
 
     pub fn find(&self, id: i32) -> Option<Act> {

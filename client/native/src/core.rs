@@ -196,6 +196,7 @@ pub struct Core {
     tools: Vec<ui::Item>,
     beat: Beat,
     effect: String,
+    seed: String,
     effect_start: Instant,
     pub angle: i32,
 }
@@ -274,6 +275,7 @@ impl Core {
             tools: vec![],
             beat: Beat::default(),
             effect: String::new(),
+            seed: String::new(),
             effect_start: Instant::now(),
             angle: -1,
         }
@@ -831,28 +833,43 @@ impl Core {
         }
     }
 
+    fn palette(&self, dark: bool) -> theme::Palette {
+        let theme = self
+            .data
+            .plugins
+            .iter()
+            .filter(|p| p.active())
+            .find_map(|p| p.manifest.theme.as_ref());
+        theme::Palette::new(theme.map(|t| if dark { &t.dark } else { &t.light }))
+    }
+
     fn paint_theme(&mut self) {
         let dark = self.dark();
+        let palette = self.palette(dark);
         let options = self.options();
         let black = dark && options.black;
         let global = ui::Theme::get(&self.window);
         let color = |value: &str| theme::hex(value).unwrap_or_default();
-        let pick = |light: &str, night: &str| color(if dark { night } else { light });
+        let pick = |key: &str, light: &str, night: &str| {
+            palette
+                .get(key)
+                .unwrap_or_else(|| color(if dark { night } else { light }))
+        };
         global.set_dark(dark);
-        global.set_text(pick("#1d1b20", "#e6e0e9"));
-        global.set_muted(pick("#615c6b", "#cac4d0"));
-        global.set_mint(pick("#9ef2e3", "#005046"));
-        global.set_pine(pick("#005046", "#97f6e8"));
-        global.set_berry(pick("#ffd8e4", "#5a263f"));
-        global.set_jam(pick("#77234c", "#ffd8e4"));
+        global.set_text(pick("text", "#1d1b20", "#e6e0e9"));
+        global.set_muted(pick("muted", "#615c6b", "#cac4d0"));
+        global.set_mint(pick("mint", "#9ef2e3", "#005046"));
+        global.set_pine(pick("on_mint", "#005046", "#97f6e8"));
+        global.set_berry(pick("berry", "#ffd8e4", "#5a263f"));
+        global.set_jam(pick("on_berry", "#77234c", "#ffd8e4"));
         if black {
             global.set_base(color("#000000"));
             global.set_panel(color("#151417"));
             global.set_high(color("#242328"));
         } else {
-            global.set_base(pick("#fdf7ff", "#141218"));
-            global.set_panel(pick("#f2ecf6", "#211f26"));
-            global.set_high(pick("#eae4ef", "#35313f"));
+            global.set_base(pick("background", "#fdf7ff", "#141218"));
+            global.set_panel(pick("surface", "#f2ecf6", "#211f26"));
+            global.set_high(pick("raised", "#eae4ef", "#35313f"));
         }
         global.set_motion(!options.reduced_motion);
         global.set_slim(self.slim());
@@ -861,13 +878,17 @@ impl Core {
 
         let mode = self.effect_mode();
         let ticket = if mode == "beat" { self.play.ticket } else { 0 };
-        let key = format!("{mode}/{ticket}/{}/{dark}", self.library().accent);
+        let key = format!(
+            "{mode}/{ticket}/{}/{dark}/{palette:?}",
+            self.library().accent
+        );
         if key != self.effect {
             self.effect = key;
+            self.seed = palette.seed(&self.library().accent);
             self.effect_start = Instant::now();
             self.beat = Beat::default();
             self.angle = -1;
-            self.set_accent(theme::chosen(&self.library().accent, dark));
+            self.set_accent(palette.accent(&self.library().accent, dark));
         }
     }
 
@@ -900,7 +921,7 @@ impl Core {
         } else {
             self.beat.sample(self.audio.bass(), elapsed + 1000)
         };
-        let hue = theme::hue(&self.library().accent) + offset;
+        let hue = theme::hue(&self.seed) + offset;
         let angle = hue.round() as i32 % 360;
         if angle != self.angle {
             self.angle = angle;

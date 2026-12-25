@@ -53,6 +53,14 @@ export global Words {
     pure callback get(string, int) -> string;
 }
 
+export global Shelf {
+    in-out property <int> revision;
+    pure callback top(int, int, int) -> length;
+    pure callback tall(int, int, int) -> length;
+    pure callback at(int, length, int) -> int;
+    callback measured(int, int, length, length) -> length;
+}
+
 export global Bridge {
     callback act(int, string, string);
 }

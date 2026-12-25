@@ -1,4 +1,5 @@
 use slint::Color;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Accent {
@@ -49,6 +50,36 @@ pub fn chosen(value: &str, dark: bool) -> Accent {
             tone: rgb(0xe8, 0xdd, 0xff),
             on: rgb(255, 255, 255),
         },
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Palette(BTreeMap<String, String>);
+
+impl Palette {
+    pub fn new(colors: Option<&BTreeMap<String, String>>) -> Self {
+        Self(colors.cloned().unwrap_or_default())
+    }
+
+    pub fn get(&self, key: &str) -> Option<Color> {
+        hex(self.0.get(key)?)
+    }
+
+    pub fn seed(&self, chosen: &str) -> String {
+        let own = self.0.get("accent").filter(|_| hex(chosen).is_none());
+        own.map_or(chosen, String::as_str).to_owned()
+    }
+
+    pub fn accent(&self, value: &str, dark: bool) -> Accent {
+        let base = chosen(value, dark);
+        if hex(value).is_some() {
+            return base;
+        }
+        Accent {
+            accent: self.get("accent").unwrap_or(base.accent),
+            tone: self.get("tone").unwrap_or(base.tone),
+            on: self.get("on_accent").unwrap_or(base.on),
+        }
     }
 }
 
@@ -151,6 +182,24 @@ mod tests {
         assert_eq!(oklch(0.0, 0.0, 0.0), Color::from_rgb_u8(0, 0, 0));
         assert!((hue("#ff0000") - 33.0).abs() < 0.01);
         assert_eq!(hue("#808080"), 283.0);
+    }
+
+    #[test]
+    fn plugin_colors_yield_to_a_chosen_accent() {
+        let colors = BTreeMap::from([
+            ("accent".to_owned(), "#7ad9c0".to_owned()),
+            ("text".to_owned(), "red".to_owned()),
+        ]);
+        let palette = Palette::new(Some(&colors));
+        assert_eq!(palette.get("accent"), hex("#7ad9c0"));
+        assert!(palette.get("text").is_none() && palette.get("muted").is_none());
+        let own = palette.accent("", true);
+        assert_eq!(own.accent, Color::from_rgb_u8(0x7a, 0xd9, 0xc0));
+        assert_eq!(own.tone, chosen("", true).tone);
+        assert_eq!(palette.accent("#2f6fed", true), chosen("#2f6fed", true));
+        assert_eq!(palette.seed(""), "#7ad9c0");
+        assert_eq!(palette.seed("#2f6fed"), "#2f6fed");
+        assert_eq!(Palette::default().accent("", false), chosen("", false));
     }
 
     #[test]

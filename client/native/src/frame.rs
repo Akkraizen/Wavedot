@@ -5,8 +5,58 @@ fn colorref(color: Color) -> u32 {
 }
 
 #[cfg(target_os = "windows")]
+mod menu {
+    use windows_sys::{
+        w,
+        Wdk::System::SystemServices::RtlGetVersion,
+        Win32::System::{
+            LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32},
+            SystemInformation::OSVERSIONINFOW,
+        },
+    };
+
+    const FIRST_BUILD: u32 = 18362;
+    const SET_PREFERRED_APP_MODE: usize = 135;
+    const FLUSH_MENU_THEMES: usize = 136;
+    const FORCE_DARK: i32 = 2;
+    const FORCE_LIGHT: i32 = 3;
+
+    fn supported() -> bool {
+        let mut version = OSVERSIONINFOW {
+            dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
+            ..Default::default()
+        };
+        unsafe { RtlGetVersion(&mut version) == 0 && version.dwBuildNumber >= FIRST_BUILD }
+    }
+
+    pub fn paint(dark: bool) {
+        if !supported() {
+            return;
+        }
+        unsafe {
+            let library = LoadLibraryExW(
+                w!("uxtheme.dll"),
+                std::ptr::null_mut(),
+                LOAD_LIBRARY_SEARCH_SYSTEM32,
+            );
+            if library.is_null() {
+                return;
+            }
+            let prefer = GetProcAddress(library, SET_PREFERRED_APP_MODE as _);
+            let flush = GetProcAddress(library, FLUSH_MENU_THEMES as _);
+            if let (Some(prefer), Some(flush)) = (prefer, flush) {
+                let prefer: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(prefer);
+                let flush: unsafe extern "system" fn() = std::mem::transmute(flush);
+                prefer(if dark { FORCE_DARK } else { FORCE_LIGHT });
+                flush();
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
 mod caption {
-    use super::colorref;
+    use super::{colorref, menu};
     use crate::ui;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::{ComponentHandle, Global};
@@ -45,6 +95,7 @@ mod caption {
                 return;
             }
             self.painted = Some((hwnd, values));
+            menu::paint(theme.get_dark());
             let attributes = [
                 DWMWA_USE_IMMERSIVE_DARK_MODE,
                 DWMWA_CAPTION_COLOR,

@@ -305,15 +305,16 @@ export component Seekbar inherits Rectangle {
         clip: true;
         background: Theme.panel;
         for index in ceil(root.width / 24px) + 1: Path {
-            x: index * 24px - (Theme.motion ? mod(animation-tick(), 1300ms) / 1300ms * 24px : 0px);
-            y: 0;
-            width: 24px;
-            height: 16px;
+            x: index * 24px - self.stroke-width / 2 - (Theme.motion ? mod(animation-tick(), 1300ms) / 1300ms * 24px : 0px);
+            y: -self.stroke-width / 2;
+            width: 24px + self.stroke-width;
+            height: 16px + self.stroke-width;
             viewbox-width: 24;
             viewbox-height: 16;
             commands: "M0 8 Q6 0 12 8 T24 8";
             stroke: Theme.accent;
             stroke-width: 4px;
+            stroke-line-cap: round;
             fill: transparent;
         }
     }

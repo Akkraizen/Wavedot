@@ -18,9 +18,16 @@ export global Theme {
     in property <bool> snow: false;
     out property <duration> quick: motion ? 170ms : 0ms;
     out property <duration> slow: motion ? 300ms : 0ms;
-    out property <duration> press: motion ? 70ms : 0ms;
     out property <duration> enter: motion ? 320ms : 0ms;
-    out property <duration> sway: motion ? 500ms : 0ms;
+    out property <duration> fast: motion ? 350ms : 0ms;
+    out property <duration> spatial: motion ? 500ms : 0ms;
+    out property <duration> effect: motion ? 150ms : 0ms;
+    public pure function morph(rest: length, over: length, down: length, hover: bool, pressed: bool) -> length {
+        !root.motion ? rest : pressed ? down : hover ? over : rest
+    }
+    public pure function layer(surface: color, ink: color, hover: bool, pressed: bool) -> color {
+        !hover && !pressed ? surface : surface.alpha == 0 ? ink.with-alpha(pressed ? 10% : 8%) : surface.mix(ink, pressed ? 90% : 92%)
+    }
     public pure function tint(index: int) -> color {
         index == 1 ? root.mint : index == 2 ? root.berry : root.tone
     }

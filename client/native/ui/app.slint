@@ -104,14 +104,16 @@ component NavItem inherits Tap {
         HorizontalLayout {
             alignment: center;
             Rectangle {
-                width: root.item.on ? 68px : 62px;
+                width: root.item.on || (root.hover && Theme.motion) ? 68px : 62px;
                 height: 38px;
-                border-radius: 19px;
-                background: root.item.on ? Theme.tone : root.hover ? Theme.high : transparent;
-                animate background, width { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+                border-radius: Theme.morph(19px, 13px, 9px, root.hover, root.pressed);
+                animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
+                background: Theme.layer(root.item.on ? Theme.tone : transparent, Theme.text, root.hover, root.pressed);
+                animate background, width { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
                 Glyph {
                     name: root.item.icon;
                     color: root.item.on ? Theme.accent : Theme.text;
+                    grow: root.hover;
                 }
             }
         }

@@ -66,7 +66,7 @@ export component Transport inherits HorizontalLayout {
             kind: "primary";
             width: 76px;
             height: 52px;
-            border-radius: self.pressed ? 13px : Player.playing ? 16px : 26px;
+            border-radius: Player.playing ? Theme.morph(16px, 26px, 12px, self.hover, self.pressed) : Theme.morph(26px, 17px, 12px, self.hover, self.pressed);
             icon: Player.loading ? "close" : Player.playing ? "pause" : "play";
             label: Words.get(Player.loading ? "player.cancel" : Player.playing ? "player.pause" : "player.play", Words.revision);
             enabled: Player.available;
@@ -151,7 +151,10 @@ export component Footer inherits Rectangle {
                 horizontal-stretch: 1;
                 info := Tap {
                     height: 62px;
-                    border-radius: 18px;
+                    border-radius: Theme.morph(18px, 28px, 14px, self.hover, self.pressed);
+                    background: Theme.layer(transparent, Theme.text, self.hover, self.pressed);
+                    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
+                    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
                     label: Words.get("player.now", Words.revision);
                     clicked => { Player.now(); }
                     HorizontalLayout {

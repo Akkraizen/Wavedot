@@ -3,6 +3,11 @@ import { Theme, Icons, Covers } from "theme.slint";
 export component Glyph inherits Path {
     in property <string> name;
     in property <bool> filled;
+    in property <bool> grow;
+    in property <angle> spin;
+    transform-scale: root.grow && Theme.motion ? 1.16 : 1;
+    transform-rotation: root.grow && Theme.motion ? root.spin : 0deg;
+    animate transform-scale, transform-rotation { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     in property <color> color: Theme.text;
     property <bool> solid: filled || name == "play" || name == "pause" || name == "next" || name == "previous" || name == "more";
     width: 23px;
@@ -17,6 +22,29 @@ export component Glyph inherits Path {
     stroke-line-join: round;
 }
 
+export component Arrow inherits Rectangle {
+    in property <string> name: "right";
+    in property <bool> moved;
+    width: 19px;
+    height: 19px;
+    Glyph {
+        name: root.name;
+        x: root.moved && Theme.motion ? 4px : 0px;
+        width: 19px;
+        height: 19px;
+        animate x { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
+    }
+}
+
+export component Underline inherits Rectangle {
+    in property <bool> shown;
+    in property <length> reach;
+    x: 0;
+    width: root.shown ? root.reach : 0px;
+    height: 1px;
+    animate width { duration: Theme.slow; easing: ease-out; }
+}
+
 export component Tap inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> label;
@@ -25,8 +53,6 @@ export component Tap inherits Rectangle {
     out property <bool> hover: touch.has-hover;
     out property <bool> pressed: touch.pressed;
     callback clicked;
-    transform-scale: root.pressed && Theme.motion ? 0.965 : 1;
-    animate transform-scale { duration: root.pressed ? Theme.press : Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
     accessible-role: button;
     accessible-label: root.label;
     accessible-enabled: root.enabled;
@@ -81,11 +107,11 @@ export component Round inherits Tap {
     in property <string> badge;
     width: 46px;
     height: 46px;
-    border-radius: root.pressed ? 13px : root.height / 2;
+    border-radius: Theme.morph(root.height / 2, root.height * 0.33, root.height * 0.2, root.hover, root.pressed);
     opacity: root.enabled ? 1 : 0.42;
-    background: !root.hover ? root.surface : root.surface.transparentize(0%) == transparent ? Theme.high : Theme.lift(root.surface);
-    animate background { duration: Theme.quick; }
-    animate border-radius { duration: root.pressed ? Theme.press : Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+    background: Theme.layer(root.surface, root.ink, root.hover, root.pressed);
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
 
     Glyph {
         name: root.icon;
@@ -93,7 +119,7 @@ export component Round inherits Tap {
         color: root.ink;
         width: root.hover && Theme.motion ? 26px : 23px;
         height: self.width;
-        animate width { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+        animate width { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     }
 
     if root.badge != "": Text {
@@ -113,11 +139,11 @@ export component Pill inherits Tap {
     property <color> ink: kind == "primary" || kind == "picked" ? Theme.on-accent : Theme.text;
     height: 46px;
     horizontal-stretch: 0;
-    border-radius: root.pressed ? 13px : 23px;
+    border-radius: Theme.morph(23px, 15px, 9px, root.hover, root.pressed);
     opacity: root.enabled ? 1 : 0.42;
-    background: !root.hover ? root.surface : root.surface == transparent ? Theme.high : Theme.lift(root.surface);
-    animate background { duration: Theme.quick; }
-    animate border-radius { duration: root.pressed ? Theme.press : Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+    background: Theme.layer(root.surface, root.ink, root.hover, root.pressed);
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
 
     HorizontalLayout {
         padding-left: 18px;
@@ -129,6 +155,7 @@ export component Pill inherits Tap {
             Glyph {
                 name: root.icon;
                 color: root.ink;
+                grow: root.hover;
             }
         }
         Text {
@@ -151,16 +178,19 @@ export component Cover inherits Rectangle {
     in property <bool> grow;
     property <image> picture: source == "" ? empty.source : Covers.get(source, Covers.revision);
     property <bool> round: current || Theme.round-art || (tint == 1 && icon == "music");
-    border-radius: round ? self.width / 2 : radius;
+    border-radius: root.round || root.radius >= self.width / 2
+        ? self.width * (root.grow && Theme.motion ? 0.3 : 0.5)
+        : root.grow && Theme.motion ? min(root.radius * 1.5, self.width / 2) : root.radius;
     background: Theme.tint(root.tint);
     clip: true;
-    animate border-radius { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
 
     empty := Image { visible: false; }
 
     if root.picture.width == 0: Glyph {
         name: root.icon;
         color: Theme.ink(root.tint);
+        grow: root.grow;
         width: max(17px, min(root.width * 0.44, 80px));
         height: self.width;
     }
@@ -170,7 +200,7 @@ export component Cover inherits Rectangle {
         height: self.width;
         source: root.picture;
         image-fit: cover;
-        animate width { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+        animate width { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     }
 }
 
@@ -294,7 +324,7 @@ export component Seekbar inherits Rectangle {
         height: area.has-hover || area.pressed || scope.has-focus ? 28px : 22px;
         border-radius: 2.5px;
         background: Theme.accent;
-        animate height { duration: Theme.quick; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+        animate height { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     }
 
     area := TouchArea {
@@ -314,29 +344,43 @@ export component Seekbar inherits Rectangle {
 
 export component Toggle inherits Rectangle {
     in property <bool> on;
+    in property <bool> hover;
+    in property <bool> pressed;
+    property <length> thumb: root.pressed && Theme.motion ? 28px : root.on ? 24px : 16px;
+    property <length> centre: root.on ? 36px : 16px;
+    animate thumb, centre { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     width: 52px;
     height: 32px;
     border-radius: 16px;
     background: root.on ? Theme.accent : Theme.high;
     border-width: root.on ? 0px : 2px;
     border-color: Theme.muted;
-    animate background { duration: Theme.quick; }
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
 
     Rectangle {
-        x: root.on ? 24px : 8px;
-        width: root.on ? 24px : 16px;
+        x: root.centre - self.width / 2;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: root.on ? Theme.accent : Theme.text;
+        opacity: root.pressed ? 0.1 : root.hover ? 0.08 : 0;
+        animate opacity { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
+    }
+
+    Rectangle {
+        x: root.centre - self.width / 2;
+        width: root.thumb;
         height: self.width;
         border-radius: self.width / 2;
         background: root.on ? Theme.on-accent : Theme.muted;
-        animate x, width { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
-        animate background { duration: Theme.quick; }
+        animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
         Glyph {
             name: "check";
             width: 16px;
             height: 16px;
             color: Theme.accent;
             opacity: root.on ? 1 : 0;
-            animate opacity { duration: Theme.quick; }
+            animate opacity { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
         }
     }
 }
@@ -352,7 +396,8 @@ export component Field inherits Rectangle {
     callback accepted(string);
     height: 54px;
     border-radius: 16px;
-    background: Theme.high;
+    background: area.has-hover && !input.has-focus ? Theme.lift(Theme.high) : Theme.high;
+    animate background, border-width { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
     border-width: input.has-focus ? 2px : 0px;
     border-color: Theme.accent;
     forward-focus: input;
@@ -366,7 +411,7 @@ export component Field inherits Rectangle {
         }
     }
 
-    TouchArea {
+    area := TouchArea {
         mouse-cursor: text;
         clicked => { input.focus(); }
     }

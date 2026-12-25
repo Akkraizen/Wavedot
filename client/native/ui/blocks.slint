@@ -1,6 +1,6 @@
 import { Theme, Bridge, Covers } from "theme.slint";
 import { Block, Item, TrackItem } from "model.slint";
-import { Cover, Field, Glyph, Meta, Pill, Round, Tap, Toggle } from "controls.slint";
+import { Arrow, Underline, Cover, Field, Glyph, Meta, Pill, Round, Tap, Toggle } from "controls.slint";
 import { NowPlaying, PanelPlayer, Timeline, Transport } from "player.slint";
 
 component Buttons inherits FlexboxLayout {
@@ -109,9 +109,9 @@ component StationCard inherits Rectangle {
     property <color> ink: block.secret ? Theme.pine : Theme.text;
     height: 108px;
     border-radius: 34px;
-    background: play.hover ? Theme.lift(root.surface) : root.surface;
+    background: Theme.layer(root.surface, Theme.text, play.hover, play.pressed);
     clip: true;
-    animate background { duration: Theme.quick; }
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
 
     bars := Rectangle {
         x: root.width * (Theme.slim ? 0.6 : 0.42);
@@ -144,16 +144,17 @@ component StationCard inherits Rectangle {
             Rectangle {
                 width: 66px;
                 height: 66px;
-                border-radius: root.block.on ? 20px : root.block.secret ? 18px : 33px;
-                transform-rotation: root.block.secret ? -9deg : 0deg;
-                transform-scale: play.pressed && Theme.motion ? 0.965 : 1;
-                animate transform-scale { duration: play.pressed ? Theme.press : Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+                border-radius: root.block.on || root.block.secret ? Theme.morph(18px, 33px, 26px, play.hover, play.pressed) : Theme.morph(33px, 20px, 14px, play.hover, play.pressed);
+                transform-rotation: root.block.secret && !(play.hover && Theme.motion) ? -9deg : 0deg;
+                transform-scale: !Theme.motion ? 1 : play.pressed ? 0.95 : play.hover ? 1.08 : 1;
+                animate transform-scale, transform-rotation { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
                 background: root.block.secret ? Theme.pine : Theme.accent;
-                animate border-radius { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+                animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
                 Glyph {
                     width: 30px;
                     height: 30px;
-                    transform-rotation: root.block.secret ? 9deg : 0deg;
+                    transform-rotation: root.block.secret && !(play.hover && Theme.motion) ? 9deg : 0deg;
+                    animate transform-rotation { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
                     name: root.block.icon;
                     color: root.block.secret ? Theme.mint : Theme.on-accent;
                 }
@@ -233,12 +234,13 @@ component Tile inherits Tap {
     property <bool> like: item.kind == "like";
     property <color> surface: item.kind == "like" ? Theme.accent : item.kind == "device" ? Theme.mint : Theme.panel;
     property <color> ink: item.kind == "like" ? Theme.on-accent : item.kind == "device" ? Theme.pine : Theme.text;
-    border-radius: item.kind == "custom" ? 25px : 34px;
-    background: root.hover ? Theme.lift(root.surface) : root.surface;
+    border-radius: item.kind == "custom" ? Theme.morph(25px, 36px, 18px, root.hover, root.pressed) : Theme.morph(34px, 48px, 24px, root.hover, root.pressed);
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
+    background: Theme.layer(root.surface, Theme.text, root.hover, root.pressed);
     clip: true;
     label: item.label;
     clicked => { Bridge.act(root.item.action, "", ""); }
-    animate background { duration: Theme.quick; }
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
 
     if root.item.kind != "custom": Vinyl {
         heart: root.like;
@@ -248,7 +250,7 @@ component Tile inherits Tap {
         y: Theme.slim ? root.height - self.height * 0.8 : root.height * 0.1;
         transform-rotation: root.hover && Theme.motion ? 2deg : root.like ? -15deg : 14deg;
         transform-scale: root.hover && Theme.motion ? 1.08 : 1;
-        animate transform-rotation, transform-scale { duration: Theme.sway; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+        animate transform-rotation, transform-scale { duration: Theme.spatial; easing: cubic-bezier(0.32, 0.77, 0.05, 1.13); }
     }
     if root.item.kind == "custom": Cover {
         width: root.height * 0.7;
@@ -256,7 +258,9 @@ component Tile inherits Tap {
         x: root.width - self.width - 14px;
         y: 14px;
         radius: root.height * 0.18;
-        transform-rotation: 9deg;
+        transform-rotation: root.hover && Theme.motion ? 3deg : 9deg;
+        transform-scale: root.hover && Theme.motion ? 1.05 : 1;
+        animate transform-rotation, transform-scale { duration: Theme.spatial; easing: cubic-bezier(0.32, 0.77, 0.05, 1.13); }
         source: root.item.cover;
         tint: root.item.tint;
         grow: root.hover;
@@ -297,7 +301,7 @@ component Tile inherits Tap {
             name: "right";
             color: root.like ? Theme.accent : Theme.pine;
             x: (parent.width - self.width) / 2 + (root.hover && Theme.motion ? 3px : 0px);
-            animate x { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+            animate x { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
         }
     }
 }
@@ -327,10 +331,11 @@ component Links inherits HorizontalLayout {
         horizontal-stretch: 1;
         preferred-width: 0px;
         min-width: 0px;
-        border-radius: 20px;
+        border-radius: Theme.morph(20px, 29px, 12px, self.hover, self.pressed);
+        animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
         label: item.label;
-        background: self.hover ? Theme.lift(Theme.panel) : Theme.panel;
-        animate background { duration: Theme.quick; }
+        background: Theme.layer(Theme.panel, Theme.text, self.hover, self.pressed);
+        animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
         clicked => { Bridge.act(item.action, "", ""); }
         HorizontalLayout {
             alignment: center;
@@ -340,6 +345,7 @@ component Links inherits HorizontalLayout {
                 Glyph {
                     name: item.icon;
                     color: Theme.accent;
+                    grow: link.hover;
                 }
             }
             Text {
@@ -355,10 +361,11 @@ component Links inherits HorizontalLayout {
 
 component SettingCard inherits Tap {
     in property <Item> item;
-    border-radius: 26px;
+    border-radius: Theme.morph(26px, 38px, 18px, root.hover, root.pressed);
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     label: item.label;
-    background: root.hover ? Theme.lift(Theme.panel) : Theme.panel;
-    animate background { duration: Theme.quick; }
+    background: Theme.layer(Theme.panel, Theme.text, root.hover, root.pressed);
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
     clicked => { Bridge.act(root.item.action, "", ""); }
     VerticalLayout {
         padding: 20px;
@@ -374,7 +381,7 @@ component SettingCard inherits Tap {
             Rectangle { }
             VerticalLayout {
                 alignment: center;
-                Glyph { name: "right"; width: 19px; height: 19px; }
+                Arrow { moved: root.hover; }
             }
         }
         Meta {
@@ -391,13 +398,14 @@ component Line inherits Tap {
     in property <bool> sheet;
     property <color> surface: block.kind == "timer" ? Theme.tone : sheet ? Theme.high : Theme.panel;
     height: block.kind == "timer" ? 104px : block.kind == "preference" ? 78px : 64px;
-    border-radius: block.kind == "timer" ? 32px : block.kind == "link" ? 20px : 10px;
+    border-radius: block.kind == "timer" ? Theme.morph(32px, 48px, 22px, root.hover, root.pressed) : block.kind == "link" ? Theme.morph(20px, 32px, 12px, root.hover, root.pressed) : Theme.morph(10px, 20px, 14px, root.hover, root.pressed);
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     label: block.title;
     checkable: block.kind == "preference";
     checked: block.on;
     enabled: !block.disabled;
-    background: root.hover ? Theme.lift(root.surface) : root.surface;
-    animate background { duration: Theme.quick; }
+    background: Theme.layer(root.surface, Theme.text, root.hover, root.pressed);
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
     clicked => { Bridge.act(root.block.action, "", ""); }
     HorizontalLayout {
         padding-left: root.block.kind == "row" ? 8px : 18px;
@@ -428,6 +436,7 @@ component Line inherits Tap {
             Glyph {
                 name: root.block.icon;
                 color: Theme.accent;
+                grow: root.hover;
                 width: root.block.kind == "timer" ? 42px : 23px;
                 height: self.width;
             }
@@ -459,14 +468,17 @@ component Line inherits Tap {
         }
         if root.block.kind == "preference": VerticalLayout {
             alignment: center;
-            Toggle { on: root.block.on; }
+            Toggle {
+                on: root.block.on;
+                hover: root.hover;
+                pressed: root.pressed;
+            }
         }
         if root.block.kind != "preference": VerticalLayout {
             alignment: center;
-            Glyph {
+            Arrow {
                 name: root.block.kind == "rank" && root.block.on ? "play" : "right";
-                width: 19px;
-                height: 19px;
+                moved: root.hover;
             }
         }
     }
@@ -475,9 +487,10 @@ component Line inherits Tap {
 component PluginRow inherits Rectangle {
     in property <Block> block;
     height: 68px;
-    border-radius: 10px;
-    background: info.hover ? Theme.lift(Theme.panel) : Theme.panel;
-    animate background { duration: Theme.quick; }
+    border-radius: Theme.morph(10px, 22px, 16px, info.hover, info.pressed);
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
+    background: Theme.layer(Theme.panel, Theme.text, info.hover, info.pressed);
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
     HorizontalLayout {
         padding-left: 8px;
         padding-right: 12px;
@@ -508,7 +521,7 @@ component PluginRow inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     padding-right: 8px;
-                    Glyph { name: "settings"; width: 18px; height: 18px; color: Theme.muted; }
+                    Glyph { name: "settings"; width: 18px; height: 18px; color: Theme.muted; grow: info.hover; spin: 90deg; }
                 }
             }
         }
@@ -523,7 +536,7 @@ component PluginRow inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            Tap {
+            switch := Tap {
                 width: 64px;
                 height: 48px;
                 border-radius: 18px;
@@ -533,7 +546,11 @@ component PluginRow inherits Rectangle {
                 enabled: !root.block.busy;
                 opacity: root.block.busy ? 0.6 : 1;
                 clicked => { Bridge.act(root.block.action, "toggle", ""); }
-                Toggle { on: root.block.on; }
+                Toggle {
+                    on: root.block.on;
+                    hover: switch.hover;
+                    pressed: switch.pressed;
+                }
             }
         }
     }
@@ -544,12 +561,13 @@ component TrackRow inherits Rectangle {
     in property <bool> sheet;
     property <color> surface: track.current ? Theme.tone : sheet ? Theme.high : Theme.panel;
     height: 58px;
-    border-radius: 8px;
+    border-radius: !Theme.motion ? 8px : info.pressed ? 14px : info.hover || heart.hover || more.hover ? 20px : 8px;
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     background: info.hover || heart.hover || more.hover ? Theme.lift(root.surface) : root.surface;
-    animate background { duration: Theme.quick; }
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
 
     info := Tap {
-        border-radius: 8px;
+        border-radius: root.border-radius;
         label: root.track.title + ", " + root.track.artist;
         clicked => { Bridge.act(root.track.action, "play", ""); }
     }
@@ -598,9 +616,10 @@ component TrackRow inherits Rectangle {
                         border-radius: 4px;
                         label: root.track.artist;
                         clicked => { Bridge.act(root.track.action, "artist", ""); }
-                        if link.hover: Rectangle {
+                        Underline {
                             y: parent.height - 2px;
-                            height: 1px;
+                            shown: link.hover;
+                            reach: parent.width;
                             background: Theme.accent;
                         }
                     }
@@ -647,11 +666,12 @@ component TrackCard inherits Rectangle {
     property <color> shade: track.tint == 1 ? #134e4b : track.tint == 2 ? #68354e : #46366a;
     property <color> sleeve: track.tint == 1 ? #72dfcb : track.tint == 2 ? #ffa9c8 : #bda4ff;
     property <image> picture: track.cover == "" ? empty.source : Covers.get(track.cover, Covers.revision);
-    border-radius: 34px;
-    transform-scale: (info.hover || like.hover || more.hover || credit.hover) && Theme.motion ? 1.025 : 1;
-    animate transform-scale { duration: Theme.motion ? 230ms : 0ms; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
-    background: info.hover ? root.shade.darker(18%) : root.shade;
-    animate background { duration: Theme.quick; }
+    property <bool> over: info.hover || like.hover || more.hover || credit.hover;
+    property <length> corner: Theme.morph(34px, 52px, 24px, root.over, info.pressed);
+    animate corner { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
+    border-radius: root.corner;
+    background: Theme.layer(root.shade, white, root.over, info.pressed);
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
 
     empty := Image { visible: false; }
 
@@ -659,20 +679,23 @@ component TrackCard inherits Rectangle {
         x: 0;
         width: min(root.height * 1.1, root.width * 0.6);
         height: 100%;
-        border-top-left-radius: 34px;
-        border-bottom-left-radius: 34px;
+        border-top-left-radius: root.corner;
+        border-bottom-left-radius: root.corner;
         clip: true;
         if root.picture.width > 0: Image {
-            width: 100%;
-            height: 100%;
+            width: parent.width * (root.over && Theme.motion ? 1.07 : 1);
+            height: parent.height * (root.over && Theme.motion ? 1.07 : 1);
             source: root.picture;
             image-fit: cover;
+            animate width, height { duration: Theme.spatial; easing: cubic-bezier(0.32, 0.77, 0.05, 1.13); }
         }
         if root.picture.width == 0: Rectangle {
             x: -root.height * 0.12;
             width: root.height * 1.02;
             height: self.width;
             border-radius: self.width / 2;
+            transform-scale: root.over && Theme.motion ? 1.07 : 1;
+            animate transform-scale { duration: Theme.spatial; easing: cubic-bezier(0.32, 0.77, 0.05, 1.13); }
             background: @radial-gradient(circle, #251c36 0%, #251c36 3%, root.sleeve 3.5%, root.sleeve 25%, #211d30 26%, #3b3549 100%);
             for index in 9: Rectangle {
                 width: parent.width * (0.4 + index * 0.065);
@@ -682,21 +705,23 @@ component TrackCard inherits Rectangle {
                 border-color: #ffffff1c;
             }
         }
-        Rectangle {
-            width: 100%;
-            height: 100%;
-            background: @linear-gradient(90deg, root.background.transparentize(100%) 0%, root.background.transparentize(100%) 45%, root.background.transparentize(45%) 74%, root.background 100%);
-        }
+    }
+
+    Rectangle {
+        x: 0;
+        width: art.width + 2px;
+        height: 100%;
+        background: @linear-gradient(90deg, root.background.transparentize(100%) 0%, root.background.transparentize(100%) 45%, root.background.transparentize(45%) 74%, root.background 98%);
     }
 
     info := Tap {
-        border-radius: 34px;
+        border-radius: root.corner;
         label: root.track.title + ", " + root.track.artist;
         clicked => { Bridge.act(root.track.action, "play", ""); }
     }
 
     Rectangle {
-        border-radius: 34px;
+        border-radius: root.corner;
         border-width: root.track.current ? 3px : 0px;
         border-color: Theme.accent;
     }
@@ -729,7 +754,7 @@ component TrackCard inherits Rectangle {
             border-radius: 6px;
             label: root.track.artist;
             clicked => { Bridge.act(root.track.action, "artist", ""); }
-            Text {
+            artist := Text {
                 x: 0;
                 width: 100%;
                 text: root.track.artist;
@@ -737,9 +762,10 @@ component TrackCard inherits Rectangle {
                 font-size: 15px;
                 overflow: elide;
             }
-            if credit.hover: Rectangle {
+            Underline {
                 y: parent.height - 2px;
-                height: 1px;
+                shown: credit.hover;
+                reach: min(parent.width, artist.preferred-width);
                 background: #ffffffa0;
             }
         }
@@ -903,7 +929,7 @@ component Portrait inherits Rectangle {
     border-radius: self.width * (root.squared ? 0.29 : 0.5);
     background: Theme.tint(root.tint);
     clip: true;
-    animate border-radius { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     empty := Image { visible: false; }
     if root.picture.width == 0: Rectangle {
         for index in 12: Rectangle {
@@ -1090,8 +1116,9 @@ component Swatches inherits HorizontalLayout {
         border-width: item.on ? 2px : 0px;
         border-color: Theme.text;
         Round {
-            width: 42px;
-            height: 42px;
+            width: Theme.morph(42px, 48px, 38px, self.hover, self.pressed);
+            height: self.width;
+            animate width { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
             surface: item.color;
             ink: white;
             icon: item.on ? "check" : "";
@@ -1106,11 +1133,12 @@ component Choice inherits Tap {
     in property <bool> sheet;
     property <color> surface: sheet ? Theme.high : Theme.panel;
     height: 68px;
-    border-radius: 20px;
+    border-radius: Theme.morph(20px, 34px, 14px, root.hover, root.pressed);
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     label: block.title + " · " + block.value;
     enabled: !block.disabled;
-    background: root.hover ? Theme.lift(root.surface) : root.surface;
-    animate background { duration: Theme.quick; }
+    background: Theme.layer(root.surface, Theme.text, root.hover, root.pressed);
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
     clicked => { Bridge.act(root.block.action, "", ""); }
     HorizontalLayout {
         padding-left: 16px;
@@ -1122,6 +1150,7 @@ component Choice inherits Tap {
                 width: 44px;
                 height: 44px;
                 icon: root.block.icon;
+                grow: root.hover;
             }
         }
         VerticalLayout {
@@ -1149,14 +1178,14 @@ component Choice inherits Tap {
                 border-radius: 17px;
                 background: Theme.base;
                 transform-rotation: root.block.on ? 180deg : 0deg;
-                animate transform-rotation { duration: Theme.motion ? 230ms : 0ms; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+                animate transform-rotation { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
                 Glyph {
                     name: "down";
                     width: 20px;
                     height: 20px;
                     color: Theme.accent;
                     y: (parent.height - self.height) / 2 + (root.hover && !root.block.on && Theme.motion ? 2px : 0px);
-                    animate y { duration: Theme.slow; easing: cubic-bezier(0.18, 0.9, 0.28, 1.22); }
+                    animate y { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
                 }
             }
         }
@@ -1165,10 +1194,11 @@ component Choice inherits Tap {
 
 component Option inherits Tap {
     in property <Block> block;
-    border-radius: block.on ? 24px : 8px;
+    border-radius: block.on ? 24px : Theme.morph(8px, 20px, 14px, root.hover, root.pressed);
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     label: block.title;
     background: block.on ? Theme.tone : root.hover ? Theme.high : Theme.base;
-    animate background { duration: Theme.quick; }
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
     clicked => { Bridge.act(root.block.action, "", ""); }
     HorizontalLayout {
         padding: 14px;
@@ -1179,6 +1209,7 @@ component Option inherits Tap {
             Glyph {
                 name: root.block.icon;
                 color: root.block.on ? Theme.accent : Theme.text;
+                grow: root.hover;
             }
         }
         Meta {
@@ -1210,10 +1241,11 @@ component Option inherits Tap {
 component MenuLine inherits Tap {
     in property <Block> block;
     height: 48px;
-    border-radius: 24px;
+    border-radius: Theme.morph(24px, 15px, 10px, root.hover, root.pressed);
+    animate border-radius { duration: Theme.fast; easing: cubic-bezier(0.45, 1.56, 0.08, 0.97); }
     label: block.title;
-    background: root.hover ? Theme.high : transparent;
-    animate background { duration: Theme.quick; }
+    background: Theme.layer(transparent, Theme.text, root.hover, root.pressed);
+    animate background { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
     clicked => { Bridge.act(root.block.action, "", ""); }
     HorizontalLayout {
         padding-left: 14px;
@@ -1221,7 +1253,7 @@ component MenuLine inherits Tap {
         spacing: 12px;
         VerticalLayout {
             alignment: center;
-            Glyph { name: root.block.icon; }
+            Glyph { name: root.block.icon; grow: root.hover; }
         }
         Text {
             horizontal-stretch: 1;
@@ -1337,7 +1369,7 @@ component Lyric inherits Tap {
     label: block.title;
     enabled: block.secret;
     opacity: block.on ? 1 : root.hover ? 0.85 : 0.6;
-    animate opacity { duration: Theme.quick; }
+    animate opacity { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
     clicked => { Bridge.act(root.block.action, "", ""); }
     VerticalLayout {
         padding: 8px;
@@ -1369,7 +1401,8 @@ component Check inherits Tap {
                 height: 24px;
                 border-radius: 7px;
                 border-width: root.block.on ? 0px : 2px;
-                border-color: Theme.muted;
+                border-color: root.hover ? Theme.accent : Theme.muted;
+                animate border-color { duration: Theme.effect; easing: cubic-bezier(0.23, 0.36, 0.09, 1.1); }
                 background: root.block.on ? Theme.accent : transparent;
                 if root.block.on: Glyph {
                     name: "check";

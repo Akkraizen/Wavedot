@@ -110,6 +110,8 @@ cargo run -p wavedot-native -- ~/Music
 
 The optional argument adds a folder, with its subfolders, to the device list for that run. The client shares its data directory with the WebView client, so close one before opening the other.
 
+On Windows 11 the system title bar and border follow the app theme. The window keeps its native frame, so snapping, the system menu, shadows and resizing are unchanged. Windows 10 only switches the title bar between light and dark.
+
 It plays MP3, FLAC, AAC and ALAC in M4A, Vorbis and WAV from files and streams. Opus is not supported yet. Linux builds also need the ALSA and Fontconfig development packages, and file dialogs use the desktop portal. Media keys and Android are not covered.
 
 ## Android

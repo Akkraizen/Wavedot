@@ -31,6 +31,8 @@ toml = "1"
 tower = {version = "0.5", features = ["util"]}
 tempfile = "3"
 jni = "0.21"
+raw-window-handle = "0.6"
+windows-sys = "0.61"
 wry = "0.57"
 tao = "0.37"
 gtk = "0.18"

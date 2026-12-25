@@ -155,6 +155,8 @@ pub struct Surfaces {
 pub struct Core {
     pub window: ui::App,
     pub tray: Option<ui::Tray>,
+    #[cfg(target_os = "windows")]
+    pub frame: crate::frame::Frame,
     pub client: reqwest::Client,
     pub runtime: tokio::runtime::Handle,
     pub base: String,
@@ -231,6 +233,8 @@ impl Core {
         Self {
             window,
             tray: None,
+            #[cfg(target_os = "windows")]
+            frame: Default::default(),
             client,
             runtime,
             base,
@@ -920,6 +924,8 @@ impl Core {
         } else {
             self.draw_progress();
         }
+        #[cfg(target_os = "windows")]
+        self.frame.paint(&self.window);
     }
 }
 

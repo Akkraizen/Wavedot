@@ -5850,6 +5850,7 @@ dependencies = [
  "i-slint-renderer-software",
  "once_cell",
  "pin-weak",
+ "raw-window-handle",
  "slint-macros",
  "vtable",
 ]
@@ -7474,6 +7475,7 @@ dependencies = [
  "futures-util",
  "image",
  "lofty",
+ "raw-window-handle",
  "reqwest",
  "rfd",
  "rodio",
@@ -7489,6 +7491,7 @@ dependencies = [
  "wavedot-host",
  "wavedot-model",
  "webbrowser",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

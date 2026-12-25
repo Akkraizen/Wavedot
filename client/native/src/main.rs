@@ -3,6 +3,8 @@ mod audio;
 mod core;
 mod covers;
 mod data;
+#[cfg(any(target_os = "windows", test))]
+mod frame;
 mod icons;
 mod page;
 mod player;
@@ -36,7 +38,12 @@ fn connect(window: &ui::App) {
     window.on_dismiss_picker(|| with_core(|core| core.picker = None));
     window.on_back(|| with_core(Core::back));
     window.on_relayout(|| with_core(|_| {}));
-    window.on_scheme_changed(|| with_core(|_| {}));
+    window.on_scheme_changed(|| {
+        with_core(|_core| {
+            #[cfg(target_os = "windows")]
+            _core.frame.reset();
+        })
+    });
 
     let player = ui::Player::get(window);
     player.on_toggle(|| with_core(Core::toggle));

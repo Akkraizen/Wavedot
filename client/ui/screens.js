@@ -16,14 +16,17 @@ function pageTitle(id) {
         privacy: tr('settings.privacy'),
     }[id];
 }
-function credits(t) {
+function credits(track) {
+    const t = shown(track);
     if (source(t.source)?.manifest.live) return [];
     if (t.artists?.length) return [...new Set(t.artists.map((name) => name.trim()).filter(Boolean))];
     if (t.source === 'device' && t.artist === 'On this device') return [];
     return t.artist.trim() ? [t.artist.trim()] : [];
 }
 const artistName = (t) => credits(t)[0] || '';
-const artistLabel = (t) => (t.source === 'device' && !artistName(t) ? tr('library.device') : t.artist);
+const artistLabel = (t) =>
+    t.source === 'device' && !artistName(t) ? tr('library.device') : shown(t).artist;
+const trackLabel = (t) => artistLabel(t) + (t.album ? ' · ' + t.album : '');
 function openArtist(track) {
     const from = route === 'artist' ? argument.from : route;
     const previous = route === 'artist' ? argument.previous : argument;
@@ -33,7 +36,7 @@ function openArtist(track) {
     sheet(tr('artists.title'), ...names.map((name) => button(name, 'artists', 'menu', () => go(name))));
 }
 function artistCredit(track) {
-    return button(artistLabel(track), null, 'artist-credit', () => openArtist(track));
+    return button(trackLabel(track), null, 'artist-credit', () => openArtist(track));
 }
 const identity = (t) => JSON.stringify(mediaId(t));
 
@@ -105,7 +108,7 @@ function historyScreen() {
         ),
     );
     browseFilter(tr('history.filter'), (term) => {
-        const matches = tracks.filter((t) => (t.title + ' ' + t.artist).toLowerCase().includes(term));
+        const matches = tracks.filter((t) => trackMatches(t, term));
         if (matches.length) return rows(matches);
     });
 }
@@ -116,7 +119,7 @@ function artistIndex() {
     for (const list of [
         library.favorites,
         data.device,
-        ...Object.values(library.playlists),
+        ...library.playlists.map((p) => p.tracks),
         library.recent,
         listening(),
         library.queue.tracks,
@@ -135,7 +138,7 @@ function artistIndex() {
 }
 
 function artistCover(name, tracks) {
-    const track = tracks.find((t) => t.cover) || tracks[0];
+    const track = tracks.find((t) => shown(t).cover) || tracks[0];
     const node = cover(track, 'portrait');
     const words = name.split(/\s+/);
     const initials = [...words[0]][0] + (words.length > 1 ? [...words[words.length - 1]][0] : '');
@@ -291,7 +294,7 @@ function statsScreen() {
         top.replaceChildren(
             ...entries.map(({ track, id, n }, index) => {
                 const b = button(
-                    byTrack ? track.title : id,
+                    byTrack ? shown(track).title : id,
                     null,
                     'row ranked',
                     () =>
@@ -304,8 +307,8 @@ function statsScreen() {
                     el('span', 'rank', String(index + 1)),
                     cover(track),
                     meta(
-                        byTrack ? track.title : id,
-                        byTrack ? track.artist : count(artistIndexForStats.get(id)?.length || 0),
+                        byTrack ? shown(track).title : id,
+                        byTrack ? shown(track).artist : count(artistIndexForStats.get(id)?.length || 0),
                     ),
                     el('b', 'total', String(n)),
                     glyph(byTrack ? 'play' : 'right'),

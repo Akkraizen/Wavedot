@@ -170,7 +170,7 @@ function drawBlocks() {
                         'div',
                         'line',
                         cover(t),
-                        meta(t?.title || tr('player.idle'), t ? artistLabel(t) : tr('player.choose')),
+                        meta(shown(t)?.title || tr('player.idle'), t ? artistLabel(t) : tr('player.choose')),
                     ),
                     transport(),
                     timeline(),

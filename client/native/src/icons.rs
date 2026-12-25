@@ -2,6 +2,11 @@ pub fn path(name: &str) -> &'static str {
     match name {
         "wave" => "M2 9q5-7 10 0t10 0M2 15q5-7 10 0t10 0",
         "down" => "M6 9l6 6 6-6",
+        "up" => "M12 19V5m-6 6 6-6 6 6",
+        "lower" => "M12 5v14m-6-6 6 6 6-6",
+        "edit" => "M4 20h4L19 9l-4-4L4 16Zm9-13 4 4",
+        "image" => "M4 4h16v16H4ZM4 16l5-5 4 4 3-3 4 4M15 9h.01",
+        "undo" => "M9 4 4 9l5 5M4 9h10a5.5 5.5 0 0 1 0 11h-3",
         "globe" => "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18",
         "history" => "M3 5v6h6M3 11a9 9 0 1 1 2 7M12 7v5l3 2",
         "artists" => "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 6 0 0 1 16 0Z",

@@ -45,6 +45,7 @@ fn guess((kind, size): &Kind) -> f32 {
         "preference" => 81.0,
         "plugin" => 71.0,
         "choice" => 78.0,
+        "artwork" => 132.0,
         "menu" => 48.0,
         "lyric" => 43.0,
         _ => 67.0,

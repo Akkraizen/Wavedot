@@ -83,8 +83,10 @@ public final class MainActivity extends Activity {
                 cancelPicker();
                 picker = result;
                 boolean music = params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                String[] accepted = params.getAcceptTypes();
+                boolean images = accepted.length > 0 && accepted[0].startsWith("image/");
                 Intent select = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType(music ? "audio/*" : "*/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType(music ? "audio/*" : images ? "image/*" : "*/*")
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, music);
                 try { startActivityForResult(select, 1); }
                 catch (ActivityNotFoundException ignored) { cancelPicker(); }

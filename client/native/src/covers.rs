@@ -4,7 +4,7 @@ use std::{cell::RefCell, collections::HashMap, path::PathBuf};
 
 const SIZE: u32 = 320;
 const LIMIT: usize = 240;
-const MAX_BYTES: usize = 12 * 1024 * 1024;
+const MAX_BYTES: usize = 20 * 1024 * 1024;
 
 struct Entry {
     image: Option<Image>,

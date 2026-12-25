@@ -65,6 +65,10 @@ impl TrackEdit {
         Track {
             title: self.title.clone().unwrap_or_else(|| track.title.clone()),
             artist: self.artist.clone().unwrap_or_else(|| track.artist.clone()),
+            artists: self.artist.as_ref().map_or_else(
+                || track.artists.clone(),
+                |artist| artist.split(", ").map(String::from).collect(),
+            ),
             cover: self.cover.clone().or_else(|| track.cover.clone()),
             ..track.clone()
         }

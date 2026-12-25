@@ -1,6 +1,8 @@
+use crate::edit::{artists, normalize, Artwork, TrackEdit, MAX_TITLE};
+use crate::playlist::{reorder, stored, Playlist, DEFAULT_PLAYLIST, MAX_PLAYLIST_TITLE};
 use crate::{MediaId, Queue, Repeat, Track};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeSet, HashSet};
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,7 +49,10 @@ pub enum Start {
 #[serde(default)]
 pub struct Library {
     pub favorites: Vec<Track>,
-    pub playlists: BTreeMap<String, Vec<Track>>,
+    #[serde(deserialize_with = "stored")]
+    pub playlists: Vec<Playlist>,
+    pub edits: Vec<TrackEdit>,
+    pub serial: u64,
     pub queue: Queue,
     pub recent: Vec<Track>,
     pub listens: Vec<Track>,
@@ -59,25 +64,88 @@ pub struct Library {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Change {
-    Favorite { track: Track },
-    Import { tracks: Vec<Track> },
-    Create { name: String },
-    Delete { name: String },
-    Add { name: String, track: Track },
-    Remove { name: String, id: MediaId },
-    Play { tracks: Vec<Track>, index: usize },
-    Enqueue { track: Track },
-    Extend { tracks: Vec<Track> },
-    Select { index: usize },
-    Advance { previous: bool, ended: bool },
+    Favorite {
+        track: Track,
+    },
+    Import {
+        tracks: Vec<Track>,
+    },
+    Create {
+        name: String,
+        #[serde(default)]
+        tracks: Vec<Track>,
+    },
+    Update {
+        playlist: String,
+        name: String,
+        #[serde(default)]
+        cover: Artwork,
+    },
+    Delete {
+        playlist: String,
+    },
+    MovePlaylist {
+        playlist: String,
+        to: usize,
+    },
+    Add {
+        playlist: String,
+        track: Track,
+    },
+    Remove {
+        playlist: String,
+        id: MediaId,
+    },
+    MoveTrack {
+        playlist: String,
+        id: MediaId,
+        to: usize,
+    },
+    Edit {
+        track: Track,
+        title: String,
+        artist: String,
+        #[serde(default)]
+        cover: Artwork,
+    },
+    Restore {
+        id: MediaId,
+    },
+    Play {
+        tracks: Vec<Track>,
+        index: usize,
+    },
+    Enqueue {
+        track: Track,
+    },
+    Extend {
+        tracks: Vec<Track>,
+    },
+    Select {
+        index: usize,
+    },
+    Advance {
+        previous: bool,
+        ended: bool,
+    },
     Shuffle,
     Repeat,
     Clear,
-    Progress { id: MediaId, position: u64 },
-    Played { id: MediaId },
-    Options { options: Options },
+    Progress {
+        id: MediaId,
+        position: u64,
+    },
+    Played {
+        id: MediaId,
+    },
+    Options {
+        options: Options,
+    },
     ClearHistory,
-    Appearance { mode: String, accent: String },
+    Appearance {
+        mode: String,
+        accent: String,
+    },
 }
 
 fn insert(list: &mut Vec<Track>, track: Track) {
@@ -85,7 +153,39 @@ fn insert(list: &mut Vec<Track>, track: Track) {
     list.insert(0, track);
 }
 
+fn find<'a>(playlists: &'a mut [Playlist], id: &str) -> Result<&'a mut Playlist, &'static str> {
+    playlists
+        .iter_mut()
+        .find(|p| p.id == id)
+        .ok_or("Unknown playlist")
+}
+
+fn unique(tracks: Vec<Track>) -> Vec<Track> {
+    let mut seen = HashSet::new();
+    tracks
+        .into_iter()
+        .filter(|t| t.valid() && seen.insert(t.id.clone()))
+        .collect()
+}
+
 impl Library {
+    pub fn edit(&self, id: &MediaId) -> Option<&TrackEdit> {
+        self.edits.iter().find(|e| e.id == *id)
+    }
+
+    pub fn shown(&self, track: &Track) -> Track {
+        self.edit(&track.id)
+            .map_or_else(|| track.clone(), |e| e.apply(track))
+    }
+
+    pub fn artwork(&self) -> BTreeSet<String> {
+        self.edits
+            .iter()
+            .filter_map(|e| e.cover.clone())
+            .chain(self.playlists.iter().filter_map(|p| p.cover.clone()))
+            .collect()
+    }
+
     pub fn change(
         &mut self,
         change: Change,
@@ -101,32 +201,85 @@ impl Library {
                 }
             }
             Change::Import { tracks } => {
-                let mut ids: std::collections::HashSet<_> =
-                    self.favorites.iter().map(|t| t.id.clone()).collect();
+                let mut ids: HashSet<_> = self.favorites.iter().map(|t| t.id.clone()).collect();
                 self.favorites.extend(
                     tracks
                         .into_iter()
                         .filter(|t| t.valid() && ids.insert(t.id.clone())),
                 );
             }
-            Change::Create { name } if !name.trim().is_empty() && name.len() <= 128 => {
-                if self.playlists.contains_key(&name) {
-                    return Err("Playlist already exists");
+            Change::Create { name, tracks } => {
+                self.serial += 1;
+                self.playlists.insert(
+                    0,
+                    Playlist {
+                        id: format!("p{}", self.serial),
+                        title: normalize(&name, MAX_PLAYLIST_TITLE)
+                            .unwrap_or_else(|| DEFAULT_PLAYLIST.into()),
+                        cover: None,
+                        tracks: unique(tracks),
+                    },
+                );
+            }
+            Change::Update {
+                playlist,
+                name,
+                cover,
+            } => {
+                let target = find(&mut self.playlists, &playlist)?;
+                target.cover = cover.apply(target.cover.take())?;
+                if let Some(title) = normalize(&name, MAX_PLAYLIST_TITLE) {
+                    target.title = title;
                 }
-                self.playlists.insert(name, vec![]);
             }
-            Change::Delete { name } => {
-                self.playlists.remove(&name);
+            Change::Delete { playlist } => self.playlists.retain(|p| p.id != playlist),
+            Change::MovePlaylist { playlist, to } => {
+                let from = self
+                    .playlists
+                    .iter()
+                    .position(|p| p.id == playlist)
+                    .ok_or("Unknown playlist")?;
+                reorder(&mut self.playlists, from, to);
             }
-            Change::Add { name, track } if track.valid() => insert(
-                self.playlists.get_mut(&name).ok_or("Unknown playlist")?,
+            Change::Add { playlist, track } if track.valid() => {
+                let target = find(&mut self.playlists, &playlist)?;
+                if target.tracks.iter().any(|t| t.id == track.id) {
+                    return Err("Already in this playlist");
+                }
+                target.tracks.push(track);
+            }
+            Change::Remove { playlist, id } => {
+                find(&mut self.playlists, &playlist)?
+                    .tracks
+                    .retain(|t| t.id != id);
+            }
+            Change::MoveTrack { playlist, id, to } => {
+                let tracks = &mut find(&mut self.playlists, &playlist)?.tracks;
+                let from = tracks
+                    .iter()
+                    .position(|t| t.id == id)
+                    .ok_or("Track is not in this playlist")?;
+                reorder(tracks, from, to);
+            }
+            Change::Edit {
                 track,
-            ),
-            Change::Remove { name, id } => self
-                .playlists
-                .get_mut(&name)
-                .ok_or("Unknown playlist")?
-                .retain(|t| t.id != id),
+                title,
+                artist,
+                cover,
+            } if track.valid() => {
+                let current = self.edit(&track.id).cloned().unwrap_or_default();
+                let edit = TrackEdit {
+                    cover: cover.apply(current.cover)?,
+                    title: normalize(&title, MAX_TITLE).filter(|t| *t != track.title),
+                    artist: artists(&artist).filter(|a| *a != track.artist),
+                    id: track.id,
+                };
+                self.edits.retain(|e| e.id != edit.id);
+                if !edit.is_empty() {
+                    self.edits.insert(0, edit);
+                }
+            }
+            Change::Restore { id } => self.edits.retain(|e| e.id != id),
             Change::Play { tracks, index }
                 if index < tracks.len() && tracks.iter().all(Track::valid) =>
             {
@@ -206,6 +359,151 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn song(source: &str, key: &str) -> Track {
+        let mut track = Track::new(key, format!("Song {key}"), "Band");
+        track.id.source = source.into();
+        track
+    }
+
+    fn apply(library: &mut Library, change: Change) {
+        library.change(change, |_| 0).unwrap();
+    }
+
+    fn create(library: &mut Library, name: &str, tracks: Vec<Track>) -> String {
+        apply(
+            library,
+            Change::Create {
+                name: name.into(),
+                tracks,
+            },
+        );
+        library.playlists[0].id.clone()
+    }
+
+    fn keys(playlist: &Playlist) -> Vec<&str> {
+        playlist.tracks.iter().map(|t| t.id.key.as_str()).collect()
+    }
+
+    fn cover(n: u8) -> String {
+        format!("artwork/{}.png", format!("{n:02x}").repeat(20))
+    }
+
+    #[test]
+    fn playlists_keep_a_manual_order() {
+        let mut library = Library::default();
+        let a = song("device", "a");
+        let first = create(&mut library, "  Road \n trip ", vec![a.clone(), a.clone()]);
+        let second = create(&mut library, " ", vec![]);
+        assert_ne!(first, second);
+        assert_eq!(library.playlists[0].title, DEFAULT_PLAYLIST);
+        assert_eq!(library.playlists[1].title, "Road trip");
+        assert_eq!(keys(&library.playlists[1]), ["a"]);
+        apply(
+            &mut library,
+            Change::MovePlaylist {
+                playlist: second.clone(),
+                to: 9,
+            },
+        );
+        assert_eq!(library.playlists[1].id, second);
+        for key in ["b", "c"] {
+            apply(
+                &mut library,
+                Change::Add {
+                    playlist: first.clone(),
+                    track: song("device", key),
+                },
+            );
+        }
+        assert_eq!(
+            library.change(
+                Change::Add {
+                    playlist: first.clone(),
+                    track: a.clone(),
+                },
+                |_| 0
+            ),
+            Err("Already in this playlist")
+        );
+        apply(
+            &mut library,
+            Change::MoveTrack {
+                playlist: first.clone(),
+                id: song("device", "c").id,
+                to: 0,
+            },
+        );
+        assert_eq!(keys(&library.playlists[0]), ["c", "a", "b"]);
+        apply(
+            &mut library,
+            Change::Update {
+                playlist: first.clone(),
+                name: "".into(),
+                cover: Artwork::Use(cover(1)),
+            },
+        );
+        assert_eq!(library.playlists[0].title, "Road trip");
+        assert_eq!(library.artwork(), BTreeSet::from([cover(1)]));
+        apply(
+            &mut library,
+            Change::Delete {
+                playlist: first.clone(),
+            },
+        );
+        assert!(library.artwork().is_empty());
+        assert_eq!(
+            library.change(
+                Change::Remove {
+                    playlist: first,
+                    id: a.id
+                },
+                |_| 0
+            ),
+            Err("Unknown playlist")
+        );
+    }
+
+    #[test]
+    fn edits_overlay_the_source_metadata() {
+        let mut library = Library::default();
+        let mut track = song("device", "a");
+        track.cover = Some("https://example.test/a.jpg".into());
+        let edit = |title: &str, artist: &str, cover| Change::Edit {
+            track: track.clone(),
+            title: title.into(),
+            artist: artist.into(),
+            cover,
+        };
+        apply(&mut library, edit("Song a", " Band ", Artwork::Keep));
+        assert!(library.edits.is_empty());
+        apply(
+            &mut library,
+            edit(" Better ", "One,Two", Artwork::Use(cover(2))),
+        );
+        let shown = library.shown(&track);
+        assert_eq!(shown.title, "Better");
+        assert_eq!(shown.artist, "One, Two");
+        assert_eq!(shown.artists, ["One", "Two"]);
+        assert_eq!(shown.cover, Some(cover(2)));
+        apply(&mut library, edit("Better", "Band", Artwork::Keep));
+        let shown = library.shown(&track);
+        assert_eq!(shown.artist, "Band");
+        assert_eq!(shown.cover, Some(cover(2)));
+        assert_eq!(library.edits.len(), 1);
+        apply(&mut library, edit("Song a", "", Artwork::Reset));
+        assert!(library.edits.is_empty());
+        apply(&mut library, edit("Other", "", Artwork::Keep));
+        apply(
+            &mut library,
+            Change::Restore {
+                id: track.id.clone(),
+            },
+        );
+        assert_eq!(library.shown(&track).title, "Song a");
+        assert!(library
+            .change(edit("x", "", Artwork::Use("../x.png".into())), |_| 0)
+            .is_err());
+    }
     #[test]
     fn language_and_color_preferences_are_validated_together() {
         let mut library = Library::default();

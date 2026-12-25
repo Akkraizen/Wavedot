@@ -1,4 +1,3 @@
-#[allow(dead_code)]
 mod artwork;
 mod device;
 mod login;
@@ -38,6 +37,7 @@ type Host = Arc<App>;
 struct App {
     root: PathBuf,
     device: device::Library,
+    artwork: PathBuf,
     covers: PathBuf,
     audio: reqwest::Client,
     state: Mutex<Snapshot>,
@@ -92,11 +92,14 @@ async fn router(root: PathBuf, plugins: Vec<Box<dyn Plugin>>, token: &str) -> Re
     tokio::fs::create_dir_all(&music).await?;
     let covers = root.join("covers");
     let data = Snapshot::read(&root).await?;
+    let artwork = root.join("artwork");
+    artwork::sweep(&artwork, &data.library.artwork()).await?;
     let mut plugins = registry::register(plugins, &data.preferences, &root).await?;
     modules::restore(&root, &data, &mut plugins).await;
     let host = Arc::new(App {
         root,
         device: device::Library::new(music, covers.clone()),
+        artwork,
         covers,
         audio: network::audio().build()?,
         state: Mutex::new(data),
@@ -126,7 +129,13 @@ async fn router(root: PathBuf, plugins: Vec<Box<dyn Plugin>>, token: &str) -> Re
         .route("/lyrics", post(routes::lyrics))
         .route("/mirror", post(routes::mirror))
         .route("/files", post(routes::files))
-        .route("/artwork", get(media::artwork))
+        .route(
+            "/artwork",
+            get(media::artwork)
+                .post(routes::upload_artwork)
+                .layer(DefaultBodyLimit::max(artwork::MAX_BYTES + 1024)),
+        )
+        .route("/artwork/{file}", get(routes::artwork))
         .route("/covers/{file}", get(routes::cover))
         .route("/resolve", post(media::resolve))
         .route("/media/{key}", get(media::serve))

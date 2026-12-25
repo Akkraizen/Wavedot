@@ -250,11 +250,12 @@ async fn local_only_player_upload_play_seek_and_restore() {
         json!({"op":"progress","id":track,"position":31}),
     )
     .await;
-    api(&app, "change", json!({"op":"create","name":"Mix"})).await;
+    let created = api(&app, "change", json!({"op":"create","name":"Mix"})).await;
+    let playlist = created["library"]["playlists"][0]["id"].clone();
     api(
         &app,
         "change",
-        json!({"op":"add","name":"Mix","track":track}),
+        json!({"op":"add","playlist":playlist,"track":track}),
     )
     .await;
     let response = api(&app, "resolve", track.clone()).await;
@@ -270,7 +271,8 @@ async fn local_only_player_upload_play_seek_and_restore() {
         assert_eq!(data, bytes.as_bytes());
     }
     let restored = Snapshot::read(root.path()).await.unwrap();
-    assert_eq!(restored.library.playlists["Mix"].len(), 1);
+    assert_eq!(restored.library.playlists[0].title, "Mix");
+    assert_eq!(restored.library.playlists[0].tracks.len(), 1);
     assert_eq!(restored.library.queue.position, 31);
 }
 
@@ -1119,4 +1121,105 @@ async fn plugin_proxy_survives_restart_and_serves_media_ranges() {
         404
     );
     server.abort();
+}
+
+async fn upload_artwork(app: &Router, bytes: Vec<u8>) -> (StatusCode, Value) {
+    let (status, body) = call(
+        app,
+        Method::POST,
+        "/session/artwork",
+        Body::from(bytes),
+        None,
+    )
+    .await;
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn artwork_is_stored_served_and_released() {
+    let root = tempfile::tempdir().unwrap();
+    let app = router(root.path().into(), vec![], "session").await.unwrap();
+    assert_eq!(upload_artwork(&app, b"<svg/>".to_vec()).await.0, 400);
+    assert_eq!(
+        upload_artwork(&app, vec![0xFF; artwork::MAX_BYTES + 1])
+            .await
+            .0,
+        400
+    );
+    let (_, first) = upload_artwork(&app, png(1)).await;
+    let (_, second) = upload_artwork(&app, png(2)).await;
+    let (_, orphan) = upload_artwork(&app, png(3)).await;
+    let file = |cover: &Value| {
+        root.path().join(
+            cover["cover"]
+                .as_str()
+                .unwrap()
+                .replace('/', std::path::MAIN_SEPARATOR_STR),
+        )
+    };
+    let (status, served) = call(
+        &app,
+        Method::GET,
+        &format!("/session/{}", first["cover"].as_str().unwrap()),
+        Body::empty(),
+        None,
+    )
+    .await;
+    assert_eq!((status, served), (StatusCode::OK, png(1)));
+    for path in [
+        "/session/artwork/..%2Flibrary.json",
+        "/session/artwork/x.png",
+    ] {
+        assert_eq!(
+            call(&app, Method::GET, path, Body::empty(), None).await.0,
+            404
+        );
+    }
+    let track = json!({"source":"device","key":"a.mp3","title":"A","artist":"","duration":null,"cover":null});
+    let edit = |cover: Value| json!({"op":"edit","track":track,"title":"Better","artist":"","cover":cover});
+    api(&app, "change", edit(json!({"use":first["cover"]}))).await;
+    assert!(file(&first).exists());
+    let result = api(&app, "change", edit(json!({"use":second["cover"]}))).await;
+    assert_eq!(result["library"]["edits"][0]["cover"], second["cover"]);
+    assert_eq!(result["library"]["edits"][0]["title"], "Better");
+    assert!(!file(&first).exists());
+    let rejected = call(
+        &app,
+        Method::POST,
+        "/session/change",
+        Body::from(edit(json!({"use":"artwork/../../library.json"})).to_string()),
+        None,
+    )
+    .await;
+    assert_eq!(rejected.0, 400);
+    assert!(file(&orphan).exists());
+    let _ = router(root.path().into(), vec![], "session").await.unwrap();
+    assert!(!file(&orphan).exists());
+    assert!(file(&second).exists());
+    api(&app, "change", json!({"op":"restore","id":track})).await;
+    assert!(!file(&second).exists());
+}
+
+#[tokio::test]
+async fn named_playlists_from_older_versions_are_migrated() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("library.json"),
+        r#"{"preferences":{},"library":{"playlists":{"Mix":[{"source":"device","key":"a.mp3","title":"A","artist":"","duration":null,"cover":null}],"Calm":[]}}}"#,
+    )
+    .unwrap();
+    let app = router(root.path().into(), vec![], "session").await.unwrap();
+    let library = &api(&app, "state", Value::Null).await["library"];
+    assert_eq!(library["playlists"][0]["title"], "Calm");
+    assert_eq!(library["playlists"][1]["title"], "Mix");
+    let mix = library["playlists"][1]["id"].clone();
+    let moved = api(
+        &app,
+        "change",
+        json!({"op":"move_playlist","playlist":mix,"to":0}),
+    )
+    .await;
+    assert_eq!(moved["library"]["playlists"][0]["title"], "Mix");
+    let restored = Snapshot::read(root.path()).await.unwrap();
+    assert_eq!(restored.library.playlists[0].id, mix.as_str().unwrap());
 }

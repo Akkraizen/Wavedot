@@ -115,7 +115,7 @@ pub(super) async fn recommend(host: &App, entry: &Entry, scope: MixScope) -> Res
         library
             .favorites
             .iter()
-            .chain(library.playlists.values().flatten())
+            .chain(library.playlists.iter().flat_map(|p| &p.tracks))
             .chain(
                 library
                     .recent

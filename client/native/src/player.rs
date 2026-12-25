@@ -300,12 +300,9 @@ impl Core {
         let global = ui::Player::get(&self.window);
         let queue = &self.library().queue;
         let track = self.current();
+        let title = track.map(|t| self.shown(t).title.clone());
         global.set_available(track.is_some());
-        global.set_title(
-            track
-                .map_or_else(|| tr("player.idle"), |t| t.title.clone())
-                .into(),
-        );
+        global.set_title(title.clone().unwrap_or_else(|| tr("player.idle")).into());
         global.set_artist(
             match track {
                 _ if self.play.loading => tr("common.loading"),
@@ -315,7 +312,7 @@ impl Core {
             .into(),
         );
         global.set_cover(track.map(|t| self.cover_key(t)).unwrap_or_default().into());
-        global.set_tint(track.map_or(0, |t| crate::screens::tint(&t.title)));
+        global.set_tint(title.map_or(0, |title| crate::screens::tint(&title)));
         global.set_linked(track.is_some_and(|t| !self.credits(t).is_empty()));
         global.set_liked(track.is_some_and(|t| self.liked(&t.id)));
         global.set_playing(self.play.playing);

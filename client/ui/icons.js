@@ -44,7 +44,7 @@ const paths = {
     image: 'M4 4h16v16H4ZM4 16l5-5 4 4 3-3 4 4M15 9h.01',
     paste: 'M9 3h6v3H9ZM7 4.5H5V21h14V4.5h-2',
     up: 'M12 19V5m-6 6 6-6 6 6',
-    down: 'M12 5v14m-6-6 6 6 6-6',
+    lower: 'M12 5v14m-6-6 6 6 6-6',
     undo: 'M9 4 4 9l5 5M4 9h10a5.5 5.5 0 0 1 0 11h-3',
 };
 function icon(name, filled = false) {

@@ -17,7 +17,7 @@
 - Restore Hub sync, signed updates and opt-in migration from the Kotlin client.
 - Evaluate discovery relevance, artist identity and alternate versions across catalogs. Design an opt-in cloud adapter once a service is available.
 - Persist the local tag index between launches, remove covers of deleted files, and virtualize large track grids and lists.
-- Restore track editing, custom artwork and playlist ordering, which a rebase dropped from the library commit.
+- Reorder playlists and their tracks by dragging in the Slint client, and paste copied artwork there.
 - Test the Slint client, including its colored Windows title bar, on Windows and macOS and compare its memory, startup and accessibility with the WebView client. Add Opus decoding, media keys, AVIF covers and a guard against two clients sharing one data directory. Evaluate Android separately.
 
 ## LOW - P3/3

@@ -1288,6 +1288,34 @@ component Labelled inherits VerticalLayout {
     }
 }
 
+component Artwork inherits HorizontalLayout {
+    in property <Block> block;
+    padding-top: 14px;
+    padding-bottom: 6px;
+    spacing: 18px;
+    alignment: start;
+    Cover {
+        width: 112px;
+        height: 112px;
+        radius: 31px;
+        source: root.block.cover;
+        tint: root.block.tint;
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 8px;
+        for item in root.block.items: HorizontalLayout {
+            alignment: start;
+            Pill {
+                icon: item.icon;
+                label: item.label;
+                kind: item.detail;
+                clicked => { Bridge.act(item.action, "", ""); }
+            }
+        }
+    }
+}
+
 component Code inherits VerticalLayout {
     in property <Block> block;
     spacing: 10px;
@@ -1477,6 +1505,7 @@ export component BlockView inherits VerticalLayout {
     if kind == "option": Option { block: root.block; }
     if kind == "menu": MenuLine { block: root.block; }
     if kind == "field": Labelled { block: root.block; }
+    if kind == "artwork": Artwork { block: root.block; }
     if kind == "code": Code { block: root.block; }
     if kind == "share": Share { block: root.block; }
     if kind == "lyric": Lyric { block: root.block; }

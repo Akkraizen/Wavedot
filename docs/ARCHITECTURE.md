@@ -2,7 +2,7 @@
 
 | Layer | Responsibility |
 |---|---|
-| `core/model` | Serializable media IDs, tracks, playlists, favorites and queue transitions. The caller supplies randomness for shuffle. |
+| `core/model` | Serializable media IDs, tracks, ordered playlists, track edits, favorites and queue transitions. The caller supplies randomness for shuffle. |
 | `core/plugin-api` | Public traits, manifests, queries, HTTP context and stream contract |
 | `plugins/*` | Independent Rust libraries. Each owns its protocol, parsing and settings. |
 | `client/bundle` | Build-time composition. Cargo dependencies select the plugin factories. |
@@ -16,6 +16,8 @@
 The shell supplies the data directory and plugin factories to the host. The host binds a random loopback port and serves the embedded interface under an unpredictable per-process path. No external web server or front-end build is needed. Navigation stays on that page.
 
 The UI sends commands to the Rust model. The host persists the updated snapshot before returning it. Library references contain a stable source ID and a provider key. Removing the source leaves these references intact. The built-in device source handles imported files even in a build with zero plugins. It reads tags with Lofty and keeps an in-memory index keyed by file name, size and modification time, so an unchanged file is read once per process. Embedded covers are stored in `covers/` under a name derived from their content, so an album's tracks share one file.
+
+Track edits are an overlay keyed by media ID. The UI applies them wherever a track is drawn, so stored tracks keep their source metadata. Playlists have a stable ID, a manual order and an optional cover. Playlists saved by earlier builds as a name map are read and rewritten as an ordered list. Picked images go to `artwork/` under a random name. After each change the host deletes images that are no longer referenced. At startup it removes uploads that were never saved.
 
 The host loads each plugin with its own settings, checks capabilities and stamps returned tracks with its ID. Playback resolves a key to a stream on demand. The decoder sees a local ticket. Signed URLs, request headers and optional byte transforms live on the host. Reconfiguring a source invalidates its tickets and pending resolutions. A maximum of eight tickets are retained for media range requests.
 

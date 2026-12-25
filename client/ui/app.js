@@ -336,7 +336,36 @@ function header(title, buttons = [], back = false) {
         ),
     );
 }
-function cover(track, extra = '') {
+let editList, editMap;
+function shown(track) {
+    if (!track || !library) return track;
+    if (editList !== library.edits) {
+        editList = library.edits;
+        editMap = new Map((editList || []).map((e) => [JSON.stringify(mediaId(e)), e]));
+    }
+    const edit = editMap?.get(JSON.stringify(mediaId(track)));
+    if (!edit) return track;
+    return {
+        ...track,
+        title: edit.title ?? track.title,
+        artist: edit.artist ?? track.artist,
+        artists: edit.artist ? edit.artist.split(', ') : track.artists,
+        cover: edit.cover ?? track.cover,
+    };
+}
+const playlistById = (id) => library.playlists.find((p) => p.id === id);
+const field = (label, input) => el('label', '', el('span', '', label), input);
+const menu = (label, symbol, task) =>
+    button(label, symbol, 'menu', () => {
+        closeSheet();
+        return task();
+    });
+function trackMatches(track, term) {
+    const view = shown(track);
+    return [view.title, view.artist, view.album].join(' ').toLowerCase().includes(term.toLowerCase());
+}
+function cover(item, extra = '') {
+    const track = shown(item);
     const kind = track ? [...track.title].reduce((n, c) => n + c.charCodeAt(0), 0) % 3 : 0;
     const node = el('span', 'cover c' + kind + ' ' + extra, glyph('music'));
     if (track?.cover && !options().hide_art) {
@@ -345,7 +374,8 @@ function cover(track, extra = '') {
         img.loading = 'lazy';
         img.referrerPolicy = 'no-referrer';
         img.onerror = () => img.remove();
-        img.src = source(track.source)?.routed_artwork
+        const local = /^(artwork|covers)\//.test(track.cover);
+        img.src = !local && source(track.source)?.routed_artwork
             ? 'artwork?source=' + encodeURIComponent(track.source) + '&url=' + encodeURIComponent(track.cover)
             : track.cover;
         node.append(img);
@@ -378,14 +408,48 @@ function art(heart) {
     box.innerHTML = '<svg class="art" viewBox="0 0 200 200" aria-hidden="true">' + picture + '</svg>';
     return box.firstElementChild;
 }
-function tile(kind, title, tracks) {
-    const node = button(title, null, 'tile ' + kind, () => navigate('collection', { kind, title }), true);
+function tile(kind, title, tracks, playlist) {
+    const target = playlist ? { kind, id: playlist.id } : { kind, title };
+    const node = button(title, null, 'tile ' + kind, () => navigate('collection', target), true);
     node.append(
         el('div', '', el('b', '', title), el('small', '', count(tracks.length))),
         el('span', 'arrow', glyph('right')),
-        kind === 'custom' ? cover(tracks[0], 'stack') : art(kind === 'like'),
+        playlist
+            ? cover(playlist.cover ? { title, cover: playlist.cover } : tracks[0], 'stack')
+            : art(kind === 'like'),
     );
     return node;
+}
+function sortable(container, move) {
+    const items = [...container.children];
+    let from = -1;
+    const clear = () => items.forEach((node) => node.classList.remove('dragging', 'drop'));
+    items.forEach((node, index) => {
+        node.draggable = true;
+        node.ondragstart = (e) => {
+            from = index;
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(index));
+            node.classList.add('dragging');
+        };
+        node.ondragend = () => {
+            from = -1;
+            clear();
+        };
+        node.ondragover = (e) => {
+            if (from < 0) return;
+            e.preventDefault();
+            items.forEach((item) => item.classList.toggle('drop', item === node && index !== from));
+        };
+        node.ondrop = (e) => {
+            e.preventDefault();
+            const start = from;
+            from = -1;
+            clear();
+            if (start >= 0 && start !== index) run(() => move(start, index));
+        };
+    });
+    return container;
 }
 const addFiles = () => button(tr('library.import'), 'upload', 'tonal', () => $('#files').click());
 function home() {
@@ -411,11 +475,17 @@ function home() {
     const extra = extensions('library');
     if (extra) screen.append(extra);
     if (data.plugins.length) screen.append(sourceLink());
-    const albums = Object.entries(library.playlists);
+    const albums = library.playlists;
     if (albums.length)
         screen.append(
             heading(tr('library.playlists')),
-            el('div', 'albums', ...albums.map(([name, tracks]) => tile('custom', name, tracks))),
+            sortable(
+                el('div', 'albums', ...albums.map((p) => tile('custom', p.title, p.tracks, p))),
+                async (from, to) => {
+                    await change('move_playlist', { playlist: albums[from].id, to });
+                    navigate('library');
+                },
+            ),
         );
     if (library.recent.length && !options().hide_recent)
         screen.append(heading(tr('library.recent')), cards(library.recent));
@@ -440,8 +510,9 @@ function cards(tracks) {
         'div',
         'rail',
         ...tracks.slice(0, 20).map((t, index) => {
-            const card = button(t.title, null, 'card', () => change('play', { tracks, index }), true);
-            card.append(cover(t), meta(t.title, artistLabel(t)));
+            const view = shown(t);
+            const card = button(view.title, null, 'card', () => change('play', { tracks, index }), true);
+            card.append(cover(t), meta(view.title, trackLabel(t)));
             return card;
         }),
     );
@@ -449,12 +520,11 @@ function cards(tracks) {
 function newPlaylist(track) {
     const input = el('input');
     input.placeholder = tr('library.name');
-    input.maxLength = 80;
+    input.maxLength = 100;
     const create = button(tr('library.create'), 'plus', 'primary', async () => {
         const name = input.value.trim();
         if (!name) return input.focus();
-        await change('create', { name });
-        if (track) await change('add', { name, track });
+        await change('create', { name, tracks: track ? [track] : [] });
         closeSheet();
         if (route === 'library') navigate(route);
         toast(tr('library.created', { name }));
@@ -485,38 +555,27 @@ function trackLayout() {
     render();
     return item;
 }
-function collection({ kind, title }) {
-    const tracks =
-        kind === 'like' ? library.favorites : kind === 'device' ? data.device : library.playlists[title];
+function collection({ kind, title, id }) {
+    const playlist = kind === 'custom' ? playlistById(id) : null;
+    if (kind === 'custom' && !playlist) return navigate('library');
+    const tracks = playlist ? playlist.tracks : kind === 'like' ? library.favorites : data.device;
     const controls = tracks.length ? [trackLayout()] : [];
     if (kind === 'device' && tracks.length) controls.push(addFiles());
-    if (kind === 'custom')
-        controls.push(
-            circle(
-                tr('library.delete'),
-                'trash',
-                () => {
-                    sheet(
-                        tr('library.confirm'),
-                        hint(title),
-                        actions(
-                            button(tr('common.cancel'), null, '', closeSheet),
-                            button(tr('common.delete'), 'trash', 'primary', async () => {
-                                await change('delete', { name: title });
-                                navigate('library');
-                            }),
-                        ),
-                    );
-                },
-                'tonal',
-            ),
-        );
+    if (playlist)
+        controls.push(circle(tr('library.options'), 'more', () => playlistMenu(playlist), 'tonal'));
     if (tracks.length)
         controls.push(
             button(tr('library.play'), 'play', 'primary', () => change('play', { tracks, index: 0 })),
         );
-    header(title, controls, true);
-    if (tracks.length) screen.append(rows(tracks));
+    header(playlist ? playlist.title : title, controls, true);
+    if (tracks.length && playlist)
+        screen.append(
+            sortable(rows(tracks), async (from, to) => {
+                await change('move_track', { playlist: playlist.id, id: mediaId(tracks[from]), to });
+                navigate(route, argument);
+            }),
+        );
+    else if (tracks.length) screen.append(rows(tracks));
     else
         screen.append(
             el(
@@ -535,6 +594,154 @@ function collection({ kind, title }) {
                     : button(tr('library.search'), 'search', 'primary', () => navigate('search')),
             ),
         );
+}
+function playlistMenu(playlist) {
+    const index = library.playlists.indexOf(playlist);
+    const move = (to) => async () => {
+        await change('move_playlist', { playlist: playlist.id, to });
+        navigate(route, argument);
+    };
+    sheet(
+        playlist.title,
+        menu(tr('library.edit'), 'edit', () => editPlaylist(playlist)),
+        index > 0 ? menu(tr('library.earlier'), 'up', move(index - 1)) : null,
+        index < library.playlists.length - 1 ? menu(tr('library.later'), 'lower', move(index + 1)) : null,
+        menu(tr('library.delete'), 'trash', () =>
+            sheet(
+                tr('library.confirm'),
+                hint(playlist.title),
+                actions(
+                    button(tr('common.cancel'), null, '', closeSheet),
+                    button(tr('common.delete'), 'trash', 'primary', async () => {
+                        await change('delete', { playlist: playlist.id });
+                        navigate('library');
+                    }),
+                ),
+            ),
+        ),
+    );
+}
+let pasteTarget;
+function artworkField(override, fallback) {
+    let choice = 'keep',
+        picked = override;
+    const preview = el('span', 'preview');
+    const input = el('input');
+    input.type = 'file';
+    input.accept = 'image/png,image/jpeg,image/webp,image/gif';
+    input.hidden = true;
+    const remove = button(tr('edit.removeImage'), 'trash', 'soft', () => {
+        choice = 'reset';
+        picked = null;
+        draw();
+    });
+    async function use(blob) {
+        if (!blob) return;
+        const response = await fetch('artwork', {
+            method: 'POST',
+            body: blob,
+            headers: { 'Content-Type': 'application/octet-stream' },
+        });
+        if (!response.ok)
+            throw new Error(hostText((await response.text()).slice(0, 160) || tr('common.request')));
+        picked = (await response.json()).cover;
+        choice = { use: picked };
+        draw();
+    }
+    input.onchange = () =>
+        run(() => {
+            const file = input.files[0];
+            input.value = '';
+            return use(file);
+        });
+    const paste = button(tr('edit.paste'), 'paste', 'soft', async () => {
+        if (!navigator.clipboard?.read) throw new Error(tr('edit.shortcut'));
+        for (const item of await navigator.clipboard.read()) {
+            const type = item.types.find((t) => t.startsWith('image/'));
+            if (type) return use(await item.getType(type));
+        }
+        throw new Error(tr('edit.clipboard'));
+    });
+    function draw() {
+        preview.replaceChildren(cover(picked ? { title: '', cover: picked } : fallback));
+        remove.hidden = !picked;
+    }
+    draw();
+    const node = el(
+        'div',
+        'artwork',
+        preview,
+        el(
+            'div',
+            'choices',
+            button(tr('edit.image'), 'image', 'tonal', () => input.click()),
+            paste,
+            remove,
+        ),
+        input,
+    );
+    pasteTarget = { node, use };
+    return { node, value: () => choice };
+}
+document.addEventListener('paste', (e) => {
+    if (!dialog.open || !pasteTarget || !dialog.contains(pasteTarget.node)) return;
+    const image = [...(e.clipboardData?.files || [])].find((file) => file.type.startsWith('image/'));
+    if (!image) return;
+    e.preventDefault();
+    run(() => pasteTarget.use(image));
+});
+function editPlaylist(playlist) {
+    const input = el('input');
+    input.value = playlist.title;
+    input.placeholder = tr('library.name');
+    input.maxLength = 100;
+    const artwork = artworkField(playlist.cover, playlist.tracks[0]);
+    sheet(
+        tr('library.edit'),
+        field(tr('library.name'), input),
+        artwork.node,
+        actions(
+            button(tr('common.save'), 'check', 'primary', async () => {
+                await change('update', { playlist: playlist.id, name: input.value, cover: artwork.value() });
+                navigate(route, argument);
+            }),
+        ),
+    );
+}
+function editTrack(track) {
+    const edit = (library.edits || []).find((e) => same(e, track));
+    const view = shown(track);
+    const title = el('input');
+    title.value = view.title;
+    title.maxLength = 200;
+    const artist = el('input');
+    artist.value = view.artist;
+    artist.placeholder = tr('edit.commas');
+    const artwork = artworkField(edit?.cover, track);
+    const done = () => navigate(route, argument);
+    sheet(
+        tr('track.edit'),
+        field(tr('edit.title'), title),
+        field(tr('edit.artists'), artist),
+        artwork.node,
+        actions(
+            edit
+                ? button(tr('edit.restore'), 'undo', '', async () => {
+                      await change('restore', { id: mediaId(track) });
+                      done();
+                  })
+                : null,
+            button(tr('common.save'), 'check', 'primary', async () => {
+                await change('edit', {
+                    track,
+                    title: title.value,
+                    artist: artist.value,
+                    cover: artwork.value(),
+                });
+                done();
+            }),
+        ),
+    );
 }
 let favoriteTracks, favoriteIds;
 function favorite(t) {
@@ -580,8 +787,9 @@ function rows(tracks, queue = false) {
         'div',
         queue ? 'rows' : options().compact ? 'rows tracks' : 'rows tracks track-grid',
         ...tracks.map((t, index) => {
+            const view = shown(t);
             const info = button(
-                t.title,
+                view.title,
                 null,
                 'info',
                 () => {
@@ -595,7 +803,7 @@ function rows(tracks, queue = false) {
                 true,
             );
             const linked = artistName(t);
-            info.append(cover(t), meta(t.title, linked ? '' : artistLabel(t)));
+            info.append(cover(t), meta(view.title, linked ? '' : trackLabel(t)));
             const details = linked ? el('div', 'track-main', info, artistCredit(t)) : info;
             const provider = source(t.source)?.manifest;
             const node = el(
@@ -621,11 +829,7 @@ function rows(tracks, queue = false) {
     );
 }
 function trackMenu(track) {
-    const option = (label, symbol, task) =>
-        button(label, symbol, 'menu', () => {
-            closeSheet();
-            return task();
-        });
+    const option = menu;
     const options = [
         option(tr('track.enqueue'), 'queue', async () => {
             await change('enqueue', { track });
@@ -635,24 +839,35 @@ function trackMenu(track) {
             sheet(
                 tr('track.save'),
                 option(tr('library.playlist'), 'plus', () => newPlaylist(track)),
-                ...Object.keys(library.playlists).map((name) =>
-                    option(name, 'library', async () => {
-                        await change('add', { name, track });
+                ...library.playlists.map((p) =>
+                    option(p.title, 'library', async () => {
+                        await change('add', { playlist: p.id, track });
                         if (['library', 'collection'].includes(route)) navigate(route, argument);
-                        toast(tr('library.added', { name }));
+                        toast(tr('library.added', { name: p.title }));
                     }),
                 ),
             ),
         ),
+        option(tr('track.edit'), 'edit', () => editTrack(track)),
     ];
     if (artistName(track)) options.push(option(tr('track.artist'), 'artists', () => openArtist(track)));
-    if (route === 'collection' && argument.kind === 'custom')
+    const playlist = route === 'collection' && argument.kind === 'custom' && playlistById(argument.id);
+    const position = playlist ? playlist.tracks.findIndex((t) => same(t, track)) : -1;
+    if (position >= 0) {
+        const move = (to) => async () => {
+            await change('move_track', { playlist: playlist.id, id: mediaId(track), to });
+            navigate(route, argument);
+        };
+        if (position > 0) options.push(option(tr('track.up'), 'up', move(position - 1)));
+        if (position < playlist.tracks.length - 1)
+            options.push(option(tr('track.down'), 'lower', move(position + 1)));
         options.push(
             option(tr('track.remove'), 'trash', async () => {
-                await change('remove', { name: argument.title, id: mediaId(track) });
+                await change('remove', { playlist: playlist.id, id: mediaId(track) });
                 navigate(route, argument);
             }),
         );
+    }
     if (data.plugins.some((p) => active(p) && p.manifest.lyrics) && !source(track.source)?.manifest.live)
         options.push(option(tr('track.lyrics'), 'lyrics', () => lyrics(track)));
     const owner = source(track.source);
@@ -675,7 +890,7 @@ function trackMenu(track) {
                     navigate('action', { p, track }),
                 ),
             );
-    sheet(track.title, ...options, ...extensionButtons('track'));
+    sheet(shown(track).title, ...options, ...extensionButtons('track'));
 }
 async function feed(node, p, query, rail = false, accept = null) {
     const target = el('div', '', hint(tr('common.loading')));
@@ -759,9 +974,8 @@ function search() {
         }
         const term = searchText.trim();
         results.replaceChildren();
-        const match = (t) => (t.title + ' ' + t.artist).toLowerCase().includes(term.toLowerCase());
         if (!filter || filter === 'device') {
-            const local = data.device.filter(match);
+            const local = data.device.filter((t) => trackMatches(t, term));
             if (local.length) results.append(heading(tr('library.device')), rows(local));
         }
         if (term) {

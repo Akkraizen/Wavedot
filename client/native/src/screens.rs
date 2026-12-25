@@ -34,7 +34,8 @@ fn initials(name: &str) -> String {
 }
 
 fn matches(track: &Track, term: &str) -> bool {
-    format!("{} {}", track.title, track.artist)
+    let album = track.album.as_deref().unwrap_or_default();
+    format!("{} {} {album}", track.title, track.artist)
         .to_lowercase()
         .contains(&term.trim().to_lowercase())
 }
@@ -69,6 +70,7 @@ impl Core {
         if self.is_live(track) {
             return vec![];
         }
+        let track = self.shown(track);
         if !track.artists.is_empty() {
             let mut seen = HashSet::new();
             return track
@@ -90,7 +92,7 @@ impl Core {
         if local && self.credits(track).is_empty() {
             tr("library.device")
         } else {
-            track.artist.clone()
+            self.shown(track).artist.clone()
         }
     }
 
@@ -297,6 +299,7 @@ impl Core {
         let current = self.current().is_some_and(|c| c.id == track.id)
             && (!queue || index == self.library().queue.index);
         let live = self.is_live(track);
+        let title = self.shown(track).title.clone();
         let list = tracks.clone();
         let action = page.on(move |core, op, _| {
             let track = &list[index];
@@ -313,7 +316,7 @@ impl Core {
             }
         });
         ui::TrackItem {
-            title: track.title.as_str().into(),
+            title: title.as_str().into(),
             artist: self.artist_label(track).into(),
             origin: self.source_name(&track.id.source).into(),
             time: if live {
@@ -323,7 +326,7 @@ impl Core {
             }
             .into(),
             cover: self.cover_key(track).into(),
-            tint: tint(&track.title),
+            tint: tint(&title),
             liked: self.liked(&track.id),
             current,
             linked: !self.credits(track).is_empty(),
@@ -464,32 +467,27 @@ impl Core {
     }
 
     fn tile(&self, page: &mut Page, title: &str, list: List) -> ui::Item {
-        let first = match &list {
-            List::Playlist(name) => self
-                .library()
-                .playlists
-                .get(name)
-                .and_then(|tracks| tracks.first()),
+        let playlist = match &list {
+            List::Playlist(id) => self.playlist(id),
             _ => None,
+        };
+        let first = playlist.and_then(|list| list.tracks.first());
+        let cover = match playlist.and_then(|list| list.cover.as_ref()) {
+            Some(path) => self.picture(path),
+            None => first.map(|track| self.cover_key(track)).unwrap_or_default(),
         };
         let (kind, count) = match &list {
             List::Likes => ("like", self.library().favorites.len()),
             List::Device => ("device", self.device.len()),
-            List::Playlist(name) => (
-                "custom",
-                self.library().playlists.get(name).map_or(0, Vec::len),
-            ),
+            List::Playlist(_) => ("custom", playlist.map_or(0, |list| list.tracks.len())),
         };
         ui::Item {
             kind: kind.into(),
             label: title.into(),
             detail: plural("tracks", count).into(),
             icon: "music".into(),
-            cover: first
-                .map(|track| self.cover_key(track))
-                .unwrap_or_default()
-                .into(),
-            tint: first.map_or(0, |track| tint(&track.title)),
+            cover: cover.into(),
+            tint: first.map_or(0, |track| tint(&self.shown(track).title)),
             action: page.tap(move |core| core.go(Route::Collection(list.clone()))),
             ..Default::default()
         }
@@ -587,14 +585,14 @@ impl Core {
         if !self.data.plugins.is_empty() {
             self.source_link(page);
         }
-        let playlists: Vec<&String> = self.library().playlists.keys().collect();
+        let playlists = &self.library().playlists;
         if !playlists.is_empty() {
             page.heading(&tr("library.playlists"), vec![]);
             let columns = (self.width() / 250).clamp(2, 4) as usize;
             for chunk in playlists.chunks(columns) {
                 let items = chunk
                     .iter()
-                    .map(|name| self.tile(page, name, List::Playlist(name.to_string())))
+                    .map(|list| self.tile(page, &list.title, List::Playlist(list.id.clone())))
                     .collect();
                 let mut row = Row::new("tiles").items(items);
                 row.block.columns = columns as i32;
@@ -647,7 +645,10 @@ impl Core {
         let title = match list {
             List::Likes => tr("library.favorites"),
             List::Device => tr("library.device"),
-            List::Playlist(name) => name.clone(),
+            List::Playlist(id) => self
+                .playlist(id)
+                .map(|list| list.title.clone())
+                .unwrap_or_default(),
         };
         let tracks: Tracks = Rc::new(self.list(list));
         let filled = !tracks.is_empty();
@@ -658,11 +659,11 @@ impl Core {
         if filled && *list == List::Device {
             items.push(page.button(&tr("library.import"), "upload", "tonal", Core::import_files));
         }
-        if let List::Playlist(name) = list {
-            let name = name.clone();
+        if let List::Playlist(id) = list {
+            let id = id.clone();
             items.push(
-                page.round(&tr("library.delete"), "trash", "tonal", move |core| {
-                    core.open(Sheet::DeletePlaylist(name.clone()))
+                page.round(&tr("library.options"), "more", "tonal", move |core| {
+                    core.open(Sheet::Playlist(id.clone()))
                 }),
             );
         }
@@ -805,7 +806,7 @@ impl Core {
             let local: Vec<Track> = self
                 .device
                 .iter()
-                .filter(|track| matches(track, term))
+                .filter(|track| matches(&self.shown(track), term))
                 .cloned()
                 .collect();
             if !local.is_empty() {
@@ -868,7 +869,7 @@ impl Core {
         self.find_field(page, &tr("history.filter"));
         let found: Vec<Track> = tracks
             .iter()
-            .filter(|track| matches(track, &self.find))
+            .filter(|track| matches(&self.shown(track), &self.find))
             .cloned()
             .collect();
         if found.is_empty() {
@@ -883,7 +884,7 @@ impl Core {
         let mut artists: BTreeMap<String, Vec<Track>> = BTreeMap::new();
         let lists = [&library.favorites, &*self.device]
             .into_iter()
-            .chain(library.playlists.values())
+            .chain(library.playlists.iter().map(|list| &list.tracks))
             .chain([&library.recent, &library.listens, &library.queue.tracks]);
         for track in lists.flatten() {
             if seen.insert(&track.id) {
@@ -901,7 +902,7 @@ impl Core {
             .find(|track| !self.cover_key(track).is_empty())
             .or(tracks.first());
         track.map_or_else(Default::default, |track| {
-            (self.cover_key(track), tint(&track.title))
+            (self.cover_key(track), tint(&self.shown(track).title))
         })
     }
 
@@ -1089,7 +1090,7 @@ impl Core {
                 let list = list.clone();
                 let action = page.tap(move |core| core.play_tracks(&list, place));
                 let row = Row::new("rank")
-                    .title(&track.title)
+                    .title(&self.shown(track).title)
                     .detail(self.artist_label(track))
                     .on(true)
                     .act(action);
@@ -1110,7 +1111,7 @@ impl Core {
     fn ranked(&self, mut row: Row, place: usize, track: &Track, n: usize) -> Row {
         row = row.value((place + 1).to_string()).icon("music");
         row.block.cover = self.cover_key(track).into();
-        row.block.tint = tint(&track.title);
+        row.block.tint = tint(&self.shown(track).title);
         row.block.number = n as f32;
         row
     }

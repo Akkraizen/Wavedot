@@ -13,13 +13,14 @@ use crate::{
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Global, ModelRc, Timer, VecModel};
 use std::{
+    borrow::Cow,
     cell::RefCell,
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, Instant},
 };
-use wavedot_model::{ColorEffect, Library, MediaId, Options, Start, Track};
+use wavedot_model::{ColorEffect, Library, MediaId, Options, Playlist, Start, Track, TrackEdit};
 
 pub type Done = Box<dyn FnOnce(&mut Core, Result<Value, String>)>;
 pub type Then = Box<dyn FnOnce(&mut Core)>;
@@ -185,6 +186,7 @@ pub struct Core {
     pub busy: HashSet<String>,
     pub covers: i32,
     favorites: HashSet<MediaId>,
+    edits: HashMap<MediaId, TrackEdit>,
     pending: HashMap<u64, Done>,
     counter: u64,
     changes: VecDeque<Change>,
@@ -264,6 +266,7 @@ impl Core {
             busy: HashSet::new(),
             covers: 0,
             favorites: HashSet::new(),
+            edits: HashMap::new(),
             pending: HashMap::new(),
             counter: 0,
             changes: VecDeque::new(),
@@ -300,6 +303,19 @@ impl Core {
 
     pub fn plugin(&self, id: &str) -> Option<&Plugin> {
         self.data.plugins.iter().find(|p| p.manifest.id == id)
+    }
+
+    pub fn edited(&self, id: &MediaId) -> Option<&TrackEdit> {
+        self.edits.get(id)
+    }
+
+    pub fn shown<'a>(&self, track: &'a Track) -> Cow<'a, Track> {
+        self.edited(&track.id)
+            .map_or(Cow::Borrowed(track), |edit| Cow::Owned(edit.apply(track)))
+    }
+
+    pub fn playlist(&self, id: &str) -> Option<&Playlist> {
+        self.library().playlists.iter().find(|list| list.id == id)
     }
 
     pub fn liked(&self, id: &MediaId) -> bool {
@@ -454,6 +470,11 @@ impl Core {
     }
 
     fn set_library(&mut self, library: Library) {
+        self.edits = library
+            .edits
+            .iter()
+            .map(|edit| (edit.id.clone(), edit.clone()))
+            .collect();
         self.favorites = library.favorites.iter().map(|t| t.id.clone()).collect();
         self.data.library = library;
     }
@@ -568,11 +589,9 @@ impl Core {
         match list {
             List::Likes => self.library().favorites.clone(),
             List::Device => self.device.to_vec(),
-            List::Playlist(name) => self
-                .library()
-                .playlists
-                .get(name)
-                .cloned()
+            List::Playlist(id) => self
+                .playlist(id)
+                .map(|list| list.tracks.clone())
                 .unwrap_or_default(),
         }
     }
@@ -711,7 +730,21 @@ impl Core {
         (self.window.get_columns_hint() - 56).clamp(300, 1200)
     }
 
+    pub fn picture(&self, path: &str) -> String {
+        if self.options().hide_art {
+            return String::new();
+        }
+        format!("{}{path}", self.base)
+    }
+
     pub fn cover_key(&self, track: &Track) -> String {
+        match self.edited(&track.id).and_then(|edit| edit.cover.as_ref()) {
+            Some(path) => self.picture(path),
+            None => self.source_cover(track),
+        }
+    }
+
+    pub fn source_cover(&self, track: &Track) -> String {
         if let Some(local) = self.local.get(&track.id).filter(|local| local.pictured) {
             return format!("file:{}", local.path.display());
         }

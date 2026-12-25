@@ -3,6 +3,7 @@ use crate::{
     data::{Field, Inspection, Module, Plugin},
     page::{Page, Row},
     player::Sleep,
+    screens::tint,
     ui,
     words::{fill, host, plural, tr},
 };
@@ -13,9 +14,10 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
-use wavedot_model::Track;
+use wavedot_model::{Track, MAX_PLAYLIST_TITLE, MAX_TITLE};
 
 const MAX_AUDIO: u64 = 512 * 1024 * 1024;
+const MAX_IMAGE: u64 = 20 * 1024 * 1024;
 const MAX_MODULE: u64 = 1024 * 1024;
 
 #[derive(Clone)]
@@ -93,6 +95,22 @@ pub enum Check {
 }
 
 #[derive(Clone)]
+pub enum Subject {
+    Track(Track),
+    Playlist(String),
+}
+
+#[derive(Clone)]
+pub struct Draft {
+    token: u64,
+    subject: Subject,
+    title: String,
+    artist: String,
+    picture: Option<String>,
+    choice: Value,
+}
+
+#[derive(Clone)]
 pub enum Sheet {
     Configure {
         source: String,
@@ -111,7 +129,9 @@ pub enum Sheet {
         track: Option<Track>,
         name: String,
     },
+    Playlist(String),
     DeletePlaylist(String),
+    Edit(Draft),
     ClearHistory,
     Artists(Track),
     Now,
@@ -221,7 +241,7 @@ impl Core {
                 self.login_sheet(page, source, step);
             }
             Sheet::Menu(track) => {
-                view.title = track.title.clone();
+                view.title = self.shown(track).title.clone();
                 self.track_menu(page, track);
             }
             Sheet::SaveTo(track) => {
@@ -233,13 +253,13 @@ impl Core {
                         name: String::new(),
                     })
                 });
-                for name in self.library().playlists.keys() {
-                    let (list, track) = (name.clone(), track.clone());
-                    page.menu(name, "library", move |core| {
-                        let name = list.clone();
+                for playlist in &self.library().playlists {
+                    let (list, track) = (playlist.clone(), track.clone());
+                    page.menu(&playlist.title, "library", move |core| {
+                        let name = list.title.clone();
                         core.close_sheet();
                         core.change_then(
-                            json!({"op": "add", "name": list, "track": track}),
+                            json!({"op": "add", "playlist": list.id, "track": track}),
                             move |core| core.toast(fill("library.added", &[("name", &name)])),
                         );
                     });
@@ -249,7 +269,7 @@ impl Core {
                 view.title = tr("library.playlist");
                 let action = page.on(|core, op, value| {
                     if let Some(Sheet::NewPlaylist { name, .. }) = &mut core.sheet {
-                        *name = value.chars().take(80).collect();
+                        *name = value.chars().take(MAX_PLAYLIST_TITLE).collect();
                     }
                     if op == "accept" {
                         core.create_playlist();
@@ -271,12 +291,16 @@ impl Core {
                 );
                 page.confirm(vec![create]);
             }
-            Sheet::DeletePlaylist(name) => {
+            Sheet::Playlist(id) => view.title = self.playlist_menu(page, id),
+            Sheet::Edit(draft) => view.title = self.edit_sheet(page, draft),
+            Sheet::DeletePlaylist(id) => {
                 view.title = tr("library.confirm");
-                page.hint(name);
-                let name = name.clone();
+                if let Some(playlist) = self.playlist(id) {
+                    page.hint(&playlist.title);
+                }
+                let id = id.clone();
                 let delete = page.button(&tr("common.delete"), "trash", "primary", move |core| {
-                    core.change_then(json!({"op": "delete", "name": name}), |core| {
+                    core.change_then(json!({"op": "delete", "playlist": id}), |core| {
                         core.go(Route::Library)
                     });
                 });
@@ -352,12 +376,211 @@ impl Core {
         if name.is_empty() {
             return;
         }
-        self.change_then(json!({"op": "create", "name": name}), move |core| {
+        let tracks: Vec<Track> = track.into_iter().collect();
+        let body = json!({"op": "create", "name": name, "tracks": tracks});
+        self.change_then(body, move |core| {
             core.close_sheet();
-            if let Some(track) = track {
-                core.change(json!({"op": "add", "name": name, "track": track}));
-            }
             core.toast(fill("library.created", &[("name", &name)]));
+        });
+    }
+
+    fn playlist_menu(&self, page: &mut Page, id: &str) -> String {
+        let lists = &self.library().playlists;
+        let Some(place) = lists.iter().position(|list| list.id == id) else {
+            return String::new();
+        };
+        let owned = id.to_owned();
+        page.menu(&tr("library.edit"), "edit", move |core| {
+            core.edit_playlist(&owned)
+        });
+        for (key, icon, to) in moves(place, lists.len(), "library.earlier", "library.later") {
+            let body = json!({"op": "move_playlist", "playlist": id, "to": to});
+            page.menu(&tr(key), icon, move |core| {
+                core.close_sheet();
+                core.change(body.clone());
+            });
+        }
+        let owned = id.to_owned();
+        page.menu(&tr("library.delete"), "trash", move |core| {
+            core.open(Sheet::DeletePlaylist(owned.clone()))
+        });
+        lists[place].title.clone()
+    }
+
+    fn edit_track(&mut self, track: &Track) {
+        let shown = self.shown(track).into_owned();
+        let picture = self.edited(&track.id).and_then(|edit| edit.cover.clone());
+        let draft = Draft {
+            token: self.token(),
+            subject: Subject::Track(track.clone()),
+            title: shown.title,
+            artist: shown.artist,
+            picture,
+            choice: json!("keep"),
+        };
+        self.open(Sheet::Edit(draft));
+    }
+
+    fn edit_playlist(&mut self, id: &str) {
+        let Some(playlist) = self.playlist(id).cloned() else {
+            return;
+        };
+        let draft = Draft {
+            token: self.token(),
+            subject: Subject::Playlist(playlist.id),
+            title: playlist.title,
+            artist: String::new(),
+            picture: playlist.cover,
+            choice: json!("keep"),
+        };
+        self.open(Sheet::Edit(draft));
+    }
+
+    fn draft(&mut self, token: u64) -> Option<&mut Draft> {
+        match &mut self.sheet {
+            Some(Sheet::Edit(draft)) if draft.token == token => Some(draft),
+            _ => None,
+        }
+    }
+
+    fn edit_sheet(&self, page: &mut Page, draft: &Draft) -> String {
+        let token = draft.token;
+        let (heading, label, limit, first) = match &draft.subject {
+            Subject::Track(track) => ("track.edit", "edit.title", MAX_TITLE, Some(track)),
+            Subject::Playlist(id) => (
+                "library.edit",
+                "library.name",
+                MAX_PLAYLIST_TITLE,
+                self.playlist(id).and_then(|list| list.tracks.first()),
+            ),
+        };
+        let action = page.on(move |core, op, value| {
+            if let Some(draft) = core.draft(token) {
+                draft.title = value.chars().take(limit).collect();
+            }
+            if op == "accept" {
+                core.save_draft();
+            }
+        });
+        page.add(
+            Row::new("field")
+                .key(format!("title-{token}"))
+                .title(tr(label))
+                .value(&draft.title)
+                .on(true)
+                .act(action),
+        );
+        if let Subject::Track(_) = &draft.subject {
+            let action = page.on(move |core, op, value| {
+                if let Some(draft) = core.draft(token) {
+                    draft.artist = value.to_owned();
+                }
+                if op == "accept" {
+                    core.save_draft();
+                }
+            });
+            page.add(
+                Row::new("field")
+                    .key(format!("artist-{token}"))
+                    .title(tr("edit.artists"))
+                    .detail(tr("edit.commas"))
+                    .value(&draft.artist)
+                    .act(action),
+            );
+        }
+        let mut items = vec![
+            page.button(&tr("edit.image"), "image", "tonal", move |core| {
+                core.pick_image(token)
+            }),
+        ];
+        if draft.picture.is_some() {
+            items.push(
+                page.button(&tr("edit.removeImage"), "trash", "soft", move |core| {
+                    if let Some(draft) = core.draft(token) {
+                        draft.picture = None;
+                        draft.choice = json!("reset");
+                    }
+                }),
+            );
+        }
+        let mut row = Row::new("artwork").items(items);
+        row.block.cover = match (&draft.picture, &draft.subject, first) {
+            (Some(path), _, _) => format!("{}{path}", self.base),
+            (None, Subject::Track(track), _) => self.source_cover(track),
+            (None, _, Some(track)) => self.cover_key(track),
+            _ => String::new(),
+        }
+        .into();
+        row.block.tint = first.map_or(0, |track| tint(&self.shown(track).title));
+        page.add(row);
+        let mut actions = vec![cancel(page)];
+        if let Subject::Track(track) = &draft.subject {
+            if self.edited(&track.id).is_some() {
+                let body = json!({"op": "restore", "id": track.id});
+                actions.push(
+                    page.button(&tr("edit.restore"), "undo", "soft", move |core| {
+                        core.change_then(body.clone(), Core::close_sheet)
+                    }),
+                );
+            }
+        }
+        actions.push(page.button(&tr("common.save"), "check", "primary", Core::save_draft));
+        page.confirm(actions);
+        tr(heading)
+    }
+
+    fn save_draft(&mut self) {
+        let Some(Sheet::Edit(draft)) = self.sheet.clone() else {
+            return;
+        };
+        let body = match draft.subject {
+            Subject::Track(track) => json!({
+                "op": "edit",
+                "track": track,
+                "title": draft.title,
+                "artist": draft.artist,
+                "cover": draft.choice,
+            }),
+            Subject::Playlist(id) => json!({
+                "op": "update",
+                "playlist": id,
+                "name": draft.title,
+                "cover": draft.choice,
+            }),
+        };
+        self.change_then(body, Core::close_sheet);
+    }
+
+    fn pick_image(&mut self, token: u64) {
+        let dialog = rfd::AsyncFileDialog::new()
+            .add_filter(tr("edit.image"), &["png", "jpg", "jpeg", "webp", "gif"])
+            .pick_file();
+        self.send(
+            async move {
+                let file = dialog.await.map(|file| file.path().to_owned());
+                Ok(json!(file))
+            },
+            move |core, result| {
+                let file: Option<PathBuf> =
+                    result.ok().and_then(|v| serde_json::from_value(v).ok());
+                if let Some(file) = file {
+                    core.use_image(token, file);
+                }
+            },
+        );
+    }
+
+    fn use_image(&mut self, token: u64, file: PathBuf) {
+        let task = upload(self, "artwork", &file, MAX_IMAGE);
+        self.send(task, move |core, result| match result {
+            Ok(answer) => {
+                if let Some(draft) = core.draft(token) {
+                    draft.picture = answer["cover"].as_str().map(str::to_owned);
+                    draft.choice = json!({"use": answer["cover"]});
+                }
+            }
+            Err(error) if error == "large" => core.toast(tr("error.image")),
+            Err(error) => core.toast(error),
         });
     }
 
@@ -373,6 +596,10 @@ impl Core {
         page.menu(&tr("track.save"), "plus", move |core| {
             core.open(Sheet::SaveTo(owned.clone()))
         });
+        let owned = track.clone();
+        page.menu(&tr("track.edit"), "edit", move |core| {
+            core.edit_track(&owned)
+        });
         if !self.credits(track).is_empty() {
             let owned = track.clone();
             page.menu(&tr("track.artist"), "artists", move |core| {
@@ -380,8 +607,21 @@ impl Core {
                 core.open_artist(&owned);
             });
         }
-        if let Route::Collection(List::Playlist(name)) = &self.route {
-            let body = json!({"op": "remove", "name": name, "id": track.id});
+        let list = match &self.route {
+            Route::Collection(List::Playlist(id)) => self.playlist(id),
+            _ => None,
+        };
+        let place = list.and_then(|list| list.tracks.iter().position(|t| t.id == track.id));
+        if let (Some(list), Some(place)) = (list, place) {
+            for (key, icon, to) in moves(place, list.tracks.len(), "track.up", "track.down") {
+                let body =
+                    json!({"op": "move_track", "playlist": list.id, "id": track.id, "to": to});
+                page.menu(&tr(key), icon, move |core| {
+                    core.close_sheet();
+                    core.change(body.clone());
+                });
+            }
+            let body = json!({"op": "remove", "playlist": list.id, "id": track.id});
             page.menu(&tr("track.remove"), "trash", move |core| {
                 core.close_sheet();
                 core.change(body.clone());
@@ -1391,6 +1631,22 @@ impl Core {
     }
 }
 
+fn moves(
+    place: usize,
+    total: usize,
+    before: &'static str,
+    after: &'static str,
+) -> Vec<(&'static str, &'static str, usize)> {
+    let mut moves = vec![];
+    if place > 0 {
+        moves.push((before, "up", place - 1));
+    }
+    if place + 1 < total {
+        moves.push((after, "lower", place + 1));
+    }
+    moves
+}
+
 fn cancel(page: &mut Page) -> ui::Item {
     page.button(&tr("common.cancel"), "", "soft", Core::close_sheet)
 }
@@ -1411,6 +1667,20 @@ fn permissions(page: &mut Page, module: &Module) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_possible_moves_are_offered() {
+        let targets = |place, total| -> Vec<_> {
+            moves(place, total, "before", "after")
+                .into_iter()
+                .map(|(key, _, to)| (key, to))
+                .collect()
+        };
+        assert!(targets(0, 1).is_empty());
+        assert_eq!(targets(0, 3), [("after", 1)]);
+        assert_eq!(targets(1, 3), [("before", 0), ("after", 2)]);
+        assert_eq!(targets(2, 3), [("before", 1)]);
+    }
 
     #[test]
     fn synced_lyrics_follow_the_position() {

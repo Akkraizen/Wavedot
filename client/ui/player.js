@@ -150,7 +150,7 @@ async function startTrack() {
     seconds = saved = seekPending;
     duration = t.duration || 0;
     if (android) {
-        android.begin(id, t.title, artistLabel(t));
+        android.begin(id, shown(t).title, artistLabel(t));
         if (sleepUntil > 0) syncSleep();
     } else {
         pauseDesktop();
@@ -323,7 +323,7 @@ function drawPlayer() {
     info.append(
         cover(track),
         meta(
-            track?.title || tr('player.idle'),
+            shown(track)?.title || tr('player.idle'),
             loading ? tr('common.loading') : (track && artistLabel(track)) || tr('player.choose'),
         ),
     );
@@ -347,7 +347,10 @@ function drawPlayer() {
     if (dialog.open && $('.queue-list', dialog)) queueSheet();
     if (track && !android && 'mediaSession' in navigator && window.MediaMetadata) {
         try {
-            navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist });
+            navigator.mediaSession.metadata = new MediaMetadata({
+                title: shown(track).title,
+                artist: shown(track).artist,
+            });
             navigator.mediaSession.setActionHandler('nexttrack', () => next());
             navigator.mediaSession.setActionHandler('previoustrack', prev);
         } catch {}
@@ -368,7 +371,7 @@ function nowPlaying() {
         el(
             'div',
             'meta',
-            el('b', '', track.title),
+            el('b', '', shown(track).title),
             artistName(track) ? artistCredit(track) : el('small', '', artistLabel(track)),
         ),
         timeline(),

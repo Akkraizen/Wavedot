@@ -28,7 +28,7 @@ const song = (n) => ({
     duration: 90,
 });
 const queue = { tracks: [], index: 0, repeat: 'Off', position: 0 };
-const library = { queue, recent: [], favorites: [], playlists: {}, mode: 'dark', accent: '' };
+const library = { queue, recent: [], favorites: [], playlists: [], edits: [], mode: 'dark', accent: '' };
 const plugin = {
     enabled: true,
     status: 'Ready',
@@ -132,7 +132,29 @@ const response = async (path, body) => {
         if (body.op === 'play') Object.assign(queue, { tracks: body.tracks, index: body.index });
         if (body.op === 'extend') queue.tracks.push(...body.tracks);
         if (body.op === 'advance') queue.index++;
-        if (body.op === 'create') library.playlists[body.name] = [];
+        if (body.op === 'create')
+            library.playlists.unshift({
+                id: 'p' + library.playlists.length,
+                title: body.name,
+                cover: null,
+                tracks: body.tracks,
+            });
+        if (body.op === 'move_track') {
+            const { tracks } = library.playlists.find((p) => p.id === body.playlist);
+            const from = tracks.findIndex((t) => t.key === body.id.key);
+            tracks.splice(body.to, 0, ...tracks.splice(from, 1));
+        }
+        if (body.op === 'restore') library.edits = [];
+        if (body.op === 'edit')
+            library.edits = [
+                {
+                    source: body.track.source,
+                    key: body.track.key,
+                    title: body.title,
+                    artist: body.artist,
+                    cover: body.cover.use || null,
+                },
+            ];
         return { library, play: ['advance', 'play'].includes(body.op) };
     }
     throw Error(path);
@@ -662,7 +684,7 @@ async function click(q) {
     window.playerBack();
     assert.equal(manager.open, false);
     library.favorites = Array.from({ length: 25 }, (_, i) => song(i + 100));
-    library.playlists.Mix = library.favorites;
+    library.playlists.unshift({ id: 'mix', title: 'Mix', cover: null, tracks: library.favorites });
     await vm.runInContext('refresh()', ctx);
     await click('nav [title=Library]');
     await click('.tile.like');
@@ -693,8 +715,54 @@ async function click(q) {
     await click('main [title="Show track grid"]');
     assert.equal(library.options.compact, false);
     assert.equal(document.querySelectorAll('main .track-grid .row').length, 25);
+    library.favorites = [{ ...song(1), album: 'Debut' }, song(2)];
+    await vm.runInContext('refresh()', ctx);
+    await click('nav [title=Library]');
+    await click('.tile.like');
+    assert.match($('main').textContent, /Artist · Debut/);
+    await click('main .row [title=More]');
+    await click('dialog [title="Edit details"]');
+    const inputs = document.querySelectorAll('dialog label input');
+    inputs[0].value = 'Renamed';
+    inputs[1].value = 'One, Two';
+    await click('dialog [title=Save]');
+    assert.match($('main').textContent, /Renamed/);
+    assert.equal(library.favorites[0].title, 'Title 1');
+    assert.equal(vm.runInContext('trackMatches(library.favorites[0], "two debut")', ctx), true);
+    await click('main .row .artist-credit');
+    await click('dialog [title=Two]');
+    assert.equal($('main h1').textContent, 'Two');
+    window.playerBack();
+    await click('main .row [title=More]');
+    await click('dialog [title="Save to playlist"]');
+    await click('dialog [title="New playlist"]');
+    $('dialog input').value = 'Road';
+    await click('dialog [title=Create]');
+    assert.equal(library.playlists[0].tracks[0].key, '1');
+    library.playlists[0].tracks.push(song(2));
+    await vm.runInContext('refresh()', ctx);
+    await click('nav [title=Library]');
+    await click('main .tile.custom[title=Road]');
+    assert.equal($('main h1').textContent, 'Road');
+    assert.match($('main').textContent, /Renamed/);
+    assert.equal($('main .rows .row').draggable, true);
+    await click('main .row [title=More]');
+    await click('dialog [title="Move down"]');
+    assert.deepEqual(
+        library.playlists[0].tracks.map((t) => t.key),
+        ['2', '1'],
+    );
+    await click('main [title="Playlist options"]');
+    assert.ok($('dialog [title="Edit playlist"]'));
+    assert.equal($('dialog [title="Move earlier"]'), null);
+    assert.ok($('dialog [title="Move later"]'));
+    window.playerBack();
+    await click('main .row:last-child [title=More]');
+    await click('dialog [title="Edit details"]');
+    await click('dialog [title="Restore original"]');
+    assert.doesNotMatch($('main').textContent, /Renamed/);
     console.log(
-        'UI, translation, color effects, playback, stations, plugins, settings, timer, stats and history passed',
+        'UI, translation, editing, playlists, color effects, playback, stations, plugins, settings, timer, stats and history passed',
     );
     process.exit(0);
 })().catch((err) => {

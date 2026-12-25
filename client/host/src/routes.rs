@@ -76,12 +76,14 @@ pub(super) async fn change(State(host): State<Host>, Json(mut change): Json<Chan
         }
     };
     match &mut change {
-        Change::Play { tracks, .. } | Change::Import { tracks } | Change::Extend { tracks } => {
-            tracks.iter_mut().for_each(clean)
-        }
-        Change::Add { track, .. } | Change::Favorite { track } | Change::Enqueue { track } => {
-            clean(track)
-        }
+        Change::Play { tracks, .. }
+        | Change::Import { tracks }
+        | Change::Extend { tracks }
+        | Change::Create { tracks, .. } => tracks.iter_mut().for_each(clean),
+        Change::Add { track, .. }
+        | Change::Favorite { track }
+        | Change::Enqueue { track }
+        | Change::Edit { track, .. } => clean(track),
         _ => {}
     }
     let mut state = host.state.lock().await;
@@ -94,7 +96,10 @@ pub(super) async fn change(State(host): State<Host>, Json(mut change): Json<Chan
         .change(change, |n| rand::random_range(0..n))
         .map_err(bad)?;
     updated.save(&host.root).await?;
+    let kept = updated.library.artwork();
+    let dropped: Vec<_> = state.library.artwork().difference(&kept).cloned().collect();
     *state = updated;
+    artwork::discard(&host.artwork, &dropped).await;
     Ok(Json(json!({"library":state.library,"play":play})))
 }
 
@@ -271,11 +276,29 @@ pub(super) async fn files(
     Ok(Json(json!({})))
 }
 
+pub(super) async fn upload_artwork(State(host): State<Host>, body: Body) -> Api {
+    let cover = artwork::import(&host.artwork, body)
+        .await
+        .map_err(|_| bad("Choose a PNG, JPEG, WebP or GIF image up to 20 MB"))?;
+    Ok(Json(json!({ "cover": cover })))
+}
+
+pub(super) async fn artwork(
+    State(host): State<Host>,
+    axum::extract::Path(file): axum::extract::Path<String>,
+) -> Response {
+    image(artwork::read(&host.artwork, &file, wavedot_model::local_artwork).await)
+}
+
 pub(super) async fn cover(
     State(host): State<Host>,
     axum::extract::Path(file): axum::extract::Path<String>,
 ) -> Response {
-    match artwork::read(&host.covers, &file, wavedot_model::local_cover).await {
+    image(artwork::read(&host.covers, &file, wavedot_model::local_cover).await)
+}
+
+fn image(found: Option<(Vec<u8>, &'static str)>) -> Response {
+    match found {
         Some((bytes, mime)) => (
             [
                 ("content-type", mime),

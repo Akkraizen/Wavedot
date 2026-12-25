@@ -1,3 +1,5 @@
+#[allow(dead_code)]
+mod artwork;
 mod device;
 mod login;
 mod media;
@@ -35,7 +37,8 @@ type Api = Result<Json<Value>, (axum::http::StatusCode, &'static str)>;
 type Host = Arc<App>;
 struct App {
     root: PathBuf,
-    music: PathBuf,
+    device: device::Library,
+    covers: PathBuf,
     audio: reqwest::Client,
     state: Mutex<Snapshot>,
     registry: Mutex<Registry>,
@@ -87,12 +90,14 @@ pub async fn start(root: PathBuf, plugins: Vec<Box<dyn Plugin>>) -> Result<Strin
 async fn router(root: PathBuf, plugins: Vec<Box<dyn Plugin>>, token: &str) -> Result<Router> {
     let music = root.join("music");
     tokio::fs::create_dir_all(&music).await?;
+    let covers = root.join("covers");
     let data = Snapshot::read(&root).await?;
     let mut plugins = registry::register(plugins, &data.preferences, &root).await?;
     modules::restore(&root, &data, &mut plugins).await;
     let host = Arc::new(App {
         root,
-        music,
+        device: device::Library::new(music, covers.clone()),
+        covers,
         audio: network::audio().build()?,
         state: Mutex::new(data),
         registry: Mutex::new(plugins),
@@ -122,6 +127,7 @@ async fn router(root: PathBuf, plugins: Vec<Box<dyn Plugin>>, token: &str) -> Re
         .route("/mirror", post(routes::mirror))
         .route("/files", post(routes::files))
         .route("/artwork", get(media::artwork))
+        .route("/covers/{file}", get(routes::cover))
         .route("/resolve", post(media::resolve))
         .route("/media/{key}", get(media::serve))
         .route("/{file}", get(routes::asset))

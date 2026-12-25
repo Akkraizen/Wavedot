@@ -55,7 +55,9 @@ pub(super) async fn state(State(host): State<Host>) -> Api {
         .values()
         .map(Entry::view)
         .collect();
-    let device = device::list(&host.music)
+    let device = host
+        .device
+        .list()
         .await
         .map_err(|_| bad("Cannot scan music folder"))?;
     Ok(Json(
@@ -68,7 +70,7 @@ pub(super) async fn change(State(host): State<Host>, Json(mut change): Json<Chan
         if track
             .cover
             .as_deref()
-            .is_some_and(|url| !registry::public_art(url))
+            .is_some_and(|url| !registry::public_art(url) && !wavedot_model::local_cover(url))
         {
             track.cover = None;
         }
@@ -259,8 +261,30 @@ pub(super) async fn files(
     Query(query): Query<BTreeMap<String, String>>,
     body: Body,
 ) -> Api {
-    device::upload(&host.music, query.get("name").ok_or(bad("No name"))?, body)
-        .await
-        .map_err(|_| bad("Unsupported, empty or duplicate file"))?;
+    device::upload(
+        &host.device.music,
+        query.get("name").ok_or(bad("No name"))?,
+        body,
+    )
+    .await
+    .map_err(|_| bad("Unsupported, empty or duplicate file"))?;
     Ok(Json(json!({})))
+}
+
+pub(super) async fn cover(
+    State(host): State<Host>,
+    axum::extract::Path(file): axum::extract::Path<String>,
+) -> Response {
+    match artwork::read(&host.covers, &file, wavedot_model::local_cover).await {
+        Some((bytes, mime)) => (
+            [
+                ("content-type", mime),
+                ("cache-control", "private, max-age=31536000, immutable"),
+                ("x-content-type-options", "nosniff"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }

@@ -77,7 +77,7 @@ pub(super) async fn recommend(host: &App, entry: &Entry, scope: MixScope) -> Res
         .collect();
     drop(registry);
     let ready: HashMap<_, _> = sources.iter().map(|p| (p.id(), p.revision)).collect();
-    let device = super::device::list(&host.music).await?;
+    let device = host.device.list().await?;
     let state = host.state.lock().await;
     let library = &state.library;
     let mut recent = recent(&state, entry.id(), true);

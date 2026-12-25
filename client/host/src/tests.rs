@@ -943,6 +943,12 @@ fn wav(seconds: u32) -> Vec<u8> {
     bytes
 }
 
+fn png(seed: u8) -> Vec<u8> {
+    let mut bytes = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10];
+    bytes.extend([seed; 32]);
+    bytes
+}
+
 fn tagged_wav(dir: &std::path::Path) -> Vec<u8> {
     use lofty::{
         config::WriteOptions,
@@ -955,12 +961,12 @@ fn tagged_wav(dir: &std::path::Path) -> Vec<u8> {
     tag.set_title("  Tagged   Title ".into());
     tag.set_artist("Singer".into());
     tag.set_album("Record".into());
-    tag.push_picture(Picture::new_unchecked(
-        PictureType::CoverFront,
-        Some(MimeType::Png),
-        None,
-        png(7),
-    ));
+    tag.push_picture(
+        Picture::unchecked(png(7))
+            .pic_type(PictureType::CoverFront)
+            .mime_type(MimeType::Png)
+            .build(),
+    );
     tag.save_to_path(&path, WriteOptions::default()).unwrap();
     std::fs::read(path).unwrap()
 }

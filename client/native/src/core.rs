@@ -718,6 +718,9 @@ impl Core {
         let Some(url) = track.cover.as_ref().filter(|_| !self.options().hide_art) else {
             return String::new();
         };
+        if wavedot_model::local_cover(url) {
+            return format!("{}{url}", self.base);
+        }
         if self
             .plugin(&track.id.source)
             .is_some_and(|p| p.routed_artwork)

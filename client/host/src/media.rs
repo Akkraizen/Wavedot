@@ -117,7 +117,7 @@ async fn read(host: &Host, ticket: Arc<Ticket>, headers: HeaderMap) -> anyhow::R
     match &ticket.audio {
         Audio::File(name) => {
             use tokio::io::AsyncReadExt;
-            let file = host.music.join(name);
+            let file = host.device.music.join(name);
             anyhow::ensure!(tokio::fs::symlink_metadata(&file).await?.is_file());
             let mut file = tokio::fs::File::open(file).await?;
             let size = file.metadata().await?.len();

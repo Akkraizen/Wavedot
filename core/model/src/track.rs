@@ -14,6 +14,8 @@ pub struct Track {
     pub artist: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artists: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
     pub duration: Option<u64>,
     pub cover: Option<String>,
 }

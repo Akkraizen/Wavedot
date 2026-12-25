@@ -16,7 +16,8 @@
 - Verify desktop playback, volume, mute, tray controls and packaging on Windows and macOS.
 - Restore Hub sync, signed updates and opt-in migration from the Kotlin client.
 - Evaluate discovery relevance, artist identity and alternate versions across catalogs. Design an opt-in cloud adapter once a service is available.
-- Index local tags and artwork, and virtualize large track grids and lists.
+- Persist the local tag index between launches, remove covers of deleted files, and virtualize large track grids and lists.
+- Restore track editing, custom artwork and playlist ordering, which a rebase dropped from the library commit.
 - Test the Slint client, including its colored Windows title bar, on Windows and macOS and compare its memory, startup and accessibility with the WebView client. Add Opus decoding, media keys, AVIF covers and a guard against two clients sharing one data directory. Evaluate Android separately.
 
 ## LOW - P3/3
